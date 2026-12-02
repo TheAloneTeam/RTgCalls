@@ -1,9 +1,11 @@
 #include "rtgcore/audio_processor.hpp"
+#include "rtgcore/c_api.h"
 #include "rtgcore/ring_buffer.hpp"
 #include "rtgcore/video_buffer.hpp"
 
 #include <cassert>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <vector>
 
@@ -65,6 +67,19 @@ int main() {
     auto f2 = vbuf.pop();
     assert(f2.has_value() && (*f2 == std::vector<std::uint8_t>{5, 6}));
     assert(!vbuf.pop().has_value());
+
+    // C ABI tests
+    assert(std::strcmp(rtgcore_version(), "0.1.0") == 0);
+    auto* c_rb = rtgcore_ring_buffer_create(16);
+    assert(c_rb != nullptr);
+    assert(rtgcore_ring_buffer_capacity(c_rb) == 16);
+    const std::uint8_t c_data[4] = {9, 8, 7, 6};
+    assert(rtgcore_ring_buffer_write(c_rb, c_data, 4) == 4);
+    assert(rtgcore_ring_buffer_size(c_rb) == 4);
+    std::uint8_t c_out[4] = {0};
+    assert(rtgcore_ring_buffer_read(c_rb, c_out, 4) == 4);
+    assert(c_out[0] == 9 && c_out[3] == 6);
+    rtgcore_ring_buffer_destroy(c_rb);
 
     std::cout << "All RTgCore C++ unit tests passed.\n";
     return 0;

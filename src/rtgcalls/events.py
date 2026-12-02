@@ -24,10 +24,14 @@ class EventType(str, Enum):
     PLAYBACK_PAUSED = "playback_paused"
     PLAYBACK_RESUMED = "playback_resumed"
     PLAYBACK_ENDED = "playback_ended"
+    STREAM_REPLACED = "stream_replaced"
     STREAM_ERROR = "stream_error"
+    TRANSPORT_DISCONNECTED = "transport_disconnected"
     RECONNECTING = "reconnecting"
+    RECONNECTION_SUCCEEDED = "reconnection_succeeded"
     PARTICIPANT_UPDATED = "participant_updated"
     VIDEO_STATE_CHANGED = "video_state_changed"
+    FATAL_ERROR = "fatal_error"
 
 
 class EventDispatcher:

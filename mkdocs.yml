@@ -1,0 +1,44 @@
+site_name: RTgCalls Documentation
+site_description: Real-Time Power. Developer Freedom. Asynchronous Telegram group voice chat & media streaming library.
+repo_url: https://github.com/TheAloneTeam/RTgCalls
+repo_name: TheAloneTeam/RTgCalls
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+markdown_extensions:
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Getting Started: getting-started.md
+  - Installation: installation.md
+  - Quick Start: quickstart.md
+  - Architecture: architecture.md
+  - API Reference: api-reference.md
+  - Configuration: configuration.md
+  - Lifecycle: lifecycle.md
+  - Audio Streaming: audio-streaming.md
+  - Video Streaming: video-streaming.md
+  - Events: events.md
+  - Error Handling: error-handling.md
+  - Performance & Benchmarks: benchmarks.md
+  - Security: security.md
+  - Compatibility: compatibility.md
+  - Deployment: deployment.md
+  - Troubleshooting: troubleshooting.md
+  - FAQ: faq.md
+  - Glossary: glossary.md
+  - Migration: migration.md
+  - Contributing: contributing.md

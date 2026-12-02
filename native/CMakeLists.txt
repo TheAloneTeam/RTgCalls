@@ -9,6 +9,7 @@ add_library(rtgcore STATIC
     src/ring_buffer.cpp
     src/audio_processor.cpp
     src/video_buffer.cpp
+    src/c_api.cpp
 )
 
 target_include_directories(rtgcore PUBLIC

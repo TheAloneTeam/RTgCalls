@@ -154,17 +154,29 @@ class RTgCalls:
     def on_playback_ended(self, callback: EventCallback | None = None) -> EventCallback:
         return self._events.on(EventType.PLAYBACK_ENDED, callback)
 
+    def on_stream_replaced(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.STREAM_REPLACED, callback)
+
     def on_stream_error(self, callback: EventCallback | None = None) -> EventCallback:
         return self._events.on(EventType.STREAM_ERROR, callback)
 
+    def on_transport_disconnected(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.TRANSPORT_DISCONNECTED, callback)
+
     def on_reconnecting(self, callback: EventCallback | None = None) -> EventCallback:
         return self._events.on(EventType.RECONNECTING, callback)
+
+    def on_reconnection_succeeded(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.RECONNECTION_SUCCEEDED, callback)
 
     def on_participant_updated(self, callback: EventCallback | None = None) -> EventCallback:
         return self._events.on(EventType.PARTICIPANT_UPDATED, callback)
 
     def on_video_state_changed(self, callback: EventCallback | None = None) -> EventCallback:
         return self._events.on(EventType.VIDEO_STATE_CHANGED, callback)
+
+    def on_fatal_error(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.FATAL_ERROR, callback)
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -348,9 +360,12 @@ class RTgCalls:
                 seek_seconds=seek_seconds,
                 include_video=include_video,
             )
+            was_playing = session.state_machine.state in {CallState.PLAYING, CallState.PAUSED}
             await session.controller.start_track(track)
             session.reconnect_attempts = 0
             session.state_machine.transition(CallState.PLAYING, reason="play")
+            if was_playing:
+                await self._events.emit(EventType.STREAM_REPLACED, self, cid, track)
             await self._events.emit(EventType.PLAYBACK_STARTED, self, cid, track)
 
     async def enqueue(
@@ -562,6 +577,9 @@ class RTgCalls:
                 try:
                     await session.controller.start_track(current_track)
                     session.state_machine.transition(CallState.PLAYING, reason="reconnected")
+                    await self._events.emit(
+                        EventType.RECONNECTION_SUCCEEDED, self, chat_id, session.reconnect_attempts
+                    )
                     return
                 except Exception as retry_exc:
                     logger.warning(
@@ -575,6 +593,7 @@ class RTgCalls:
 
         if session.state_machine.can_transition_to(CallState.ERROR):
             session.state_machine.transition(CallState.ERROR, reason="stream_failed")
+        await self._events.emit(EventType.FATAL_ERROR, self, chat_id, exc)
 
     async def _handle_video_state(self, chat_id: int, active: bool) -> None:
         await self._events.emit(EventType.VIDEO_STATE_CHANGED, self, chat_id, active)

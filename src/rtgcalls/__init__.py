@@ -8,7 +8,10 @@ from rtgcalls.adapters import (
     TelegramAdapter,
     TelethonAdapter,
 )
+from rtgcalls.capabilities import Capabilities, get_capabilities
 from rtgcalls.client import RTgCalls
+from rtgcalls.diagnostics import DiagnosticsSnapshot, collect_diagnostics
+from rtgcalls.enums import MediaBackend, TransportKind
 from rtgcalls.config import (
     AudioConfig,
     BufferConfig,
@@ -48,8 +51,7 @@ from rtgcalls.exceptions import (
 from rtgcalls.multi_account import MultiAccountRTgCalls
 from rtgcalls.state import CallState
 from rtgcalls.stream import MediaQueue, MediaTrack
-
-__version__ = "0.1.0"
+from rtgcalls.version import __version__
 
 __all__ = [
     "AdapterError",
@@ -58,7 +60,9 @@ __all__ = [
     "CallAlreadyExistsError",
     "CallNotFoundError",
     "CallState",
+    "Capabilities",
     "ClientNotStartedError",
+    "DiagnosticsSnapshot",
     "EventType",
     "ExternalWebRTCTransport",
     "FFmpegNotFoundError",
@@ -67,6 +71,7 @@ __all__ = [
     "InvalidArgumentError",
     "InvalidStateError",
     "LoopbackTransport",
+    "MediaBackend",
     "MediaEngineProtocol",
     "MediaError",
     "MediaQueue",
@@ -89,9 +94,12 @@ __all__ = [
     "TelegramAdapter",
     "TelethonAdapter",
     "TransportError",
+    "TransportKind",
     "UnsupportedClientError",
     "UnsupportedMediaError",
     "VideoConfig",
     "__version__",
+    "collect_diagnostics",
+    "get_capabilities",
     "is_native_available",
 ]

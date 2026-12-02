@@ -1,0 +1,76 @@
+"""Unit tests for capabilities, diagnostics, repeated cleanup, and startup failure."""
+
+from __future__ import annotations
+
+import unittest
+
+from rtgcalls import (
+    MockTelegramAdapter,
+    MockTransport,
+    RTgCalls,
+    collect_diagnostics,
+    get_capabilities,
+)
+from rtgcalls.adapters.base import GroupCallInfo
+
+
+class _FailingStartAdapter(MockTelegramAdapter):
+    async def start(self) -> None:
+        raise RuntimeError("simulated network startup failure")
+
+
+class _FailingJoinAdapter(MockTelegramAdapter):
+    async def join_group_call(
+        self,
+        chat_id: int,
+        call: GroupCallInfo,
+        params_json: str,
+        *,
+        join_as: int | str | None = None,
+        muted: bool = False,
+        video_stopped: bool = True,
+    ) -> str:
+        raise RuntimeError("simulated join signaling failure")
+
+
+class TestDiagnosticsAndReliability(unittest.IsolatedAsyncioTestCase):
+    async def test_capabilities_and_diagnostics(self) -> None:
+        caps = get_capabilities()
+        self.assertEqual(caps.version, "0.1.0")
+        self.assertFalse(caps.live_webrtc_transport_bundled)
+
+        calls = RTgCalls(MockTelegramAdapter(), transport=MockTransport())
+        await calls.start()
+        try:
+            await calls.join_group_call(-10099)
+            snap = collect_diagnostics(calls)
+            payload = snap.to_dict()
+            self.assertTrue(payload["started"])
+            self.assertEqual(payload["active_calls"], [-10099])
+            self.assertIn(-10099, payload["call_stats"])
+        finally:
+            await calls.stop()
+            # Repeated stop() must be safe and idempotent
+            await calls.stop()
+
+    async def test_startup_and_join_failure_cleanup(self) -> None:
+        failing_start = RTgCalls(_FailingStartAdapter(), transport=MockTransport())
+        with self.assertRaises(RuntimeError):
+            await failing_start.start()
+        self.assertFalse(failing_start.is_started)
+
+        transport = MockTransport()
+        failing_join = RTgCalls(_FailingJoinAdapter(), transport=transport)
+        await failing_join.start()
+        try:
+            with self.assertRaises(RuntimeError):
+                await failing_join.join_group_call(-10088)
+            # Transport session and active call map must be cleaned up on join failure
+            self.assertEqual(failing_join.active_calls, ())
+            self.assertEqual(transport.sessions, {})
+        finally:
+            await failing_join.stop()
+
+
+if __name__ == "__main__":
+    unittest.main()

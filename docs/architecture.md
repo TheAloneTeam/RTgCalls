@@ -1,7 +1,27 @@
 # Architecture
 
-RTgCalls is organized into three isolated layers:
+RTgCalls separates the public SDK, media processing engine, and Telegram signaling adapters.
 
-1. **Python API Layer** (`client.py`, `state.py`, `events.py`, `stream.py`, `multi_account.py`): Async user API, validated `CallStateMachine`, bounded queues, and event dispatch.
-2. **Native Media Engine (`RTgCore`) & Media Pipelines** (`native/`, `engine/`, `audio.py`, `video.py`): FFmpeg subprocess streaming, C++17 `RingBuffer`, `VideoFrameBuffer`, PCM16 volume/mixing/RMS, and `MediaTransportProtocol`.
-3. **Telegram Integration Layer** (`adapters/`): Isolated `PyrogramAdapter`, `TelethonAdapter`, and `MockTelegramAdapter` implementing MTProto group call signaling.
+## Media Streaming Pipeline
+
+```mermaid
+flowchart LR
+    Src["Local File / HTTP(S) Stream"] --> FFmpeg["FFmpeg Subprocess"]
+    FFmpeg -->|"Bounded asyncio.Queue"| Pump["CallStreamController"]
+    Pump -->|"PCM16 / YUV420p"| Core["RTgCore C++17 / PythonEngine"]
+    Core -->|"Paced 20ms Frames"| Transport["MediaTransportProtocol"]
+```
+
+## Native / Python Boundary
+
+```mermaid
+sequenceDiagram
+    participant Py as Python CallStreamController
+    participant Mod as rtgcalls._rtgcore (C-API)
+    participant Cpp as RTgCore C++17
+    Py->>Mod: scale_pcm16_volume(frame, vol)
+    Note over Mod: Releases GIL (Py_BEGIN_ALLOW_THREADS)
+    Mod->>Cpp: rtgcore::scale_pcm16_volume(...)
+    Cpp-->>Mod: saturated PCM16 output
+    Mod-->>Py: bytes
+```
