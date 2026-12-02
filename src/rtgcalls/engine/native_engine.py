@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import importlib
 from typing import Any
 
 from rtgcalls.exceptions import NativeEngineError
 
+_native_mod: Any | None
 try:
-    from rtgcalls import _rtgcore as _native_mod
+    _native_mod = importlib.import_module("rtgcalls._rtgcore")
 except ImportError:  # pragma: no cover - exercised when built without C++ extension
-    _native_mod = None  # type: ignore[assignment]
+    _native_mod = None
 
 
 def is_native_available() -> bool:

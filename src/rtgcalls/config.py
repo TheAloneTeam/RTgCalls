@@ -117,8 +117,8 @@ class ReconnectConfig:
         """Compute bounded exponential backoff delay for 1-based attempt number."""
         if attempt <= 1:
             return self.base_delay_seconds
-        delay = self.base_delay_seconds * (2 ** (attempt - 1))
-        return min(delay, self.max_delay_seconds)
+        delay = self.base_delay_seconds * (2.0 ** (attempt - 1))
+        return float(min(delay, self.max_delay_seconds))
 
 
 @dataclass(frozen=True)
