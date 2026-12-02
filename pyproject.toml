@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rtgcalls"
-version = "0.1.3"
+version = "0.1.4"
 description = "Asynchronous Telegram group voice chat and media streaming library with an optional C++17 RTgCore engine."
 readme = "README.md"
 license = { file = "LICENSE" }

@@ -71,6 +71,12 @@ class TestEventsAndValidation(unittest.IsolatedAsyncioTestCase):
 
             with self.assertRaises(InvalidArgumentError):
                 await calls.seek(-1001, -5.0)
+
+            await calls.mute(-1001)
+            await calls.unmute(-1001)
+
+            with self.assertRaises(CallNotFoundError):
+                await calls.play(-1002, "https://example.com/audio.mp3", auto_join=False)
         finally:
             await calls.stop()
 

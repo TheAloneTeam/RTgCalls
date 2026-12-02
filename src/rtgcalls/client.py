@@ -373,8 +373,12 @@ class RTgCalls:
         speed: float = 1.0,
         seek_seconds: float = 0.0,
         include_video: bool = False,
+        auto_join: bool = True,
+        create_if_missing: bool = False,
+        join_as: int | str | None = None,
+        muted: bool = False,
     ) -> None:
-        """Start or replace playback in an active group call."""
+        """Start or replace playback in a group call (auto-joining if `auto_join` is True)."""
         self._require_started()
         cid = _validate_chat_id(chat_id)
         validated_source = validate_source(source)
@@ -385,6 +389,15 @@ class RTgCalls:
             raise InvalidArgumentError(f"speed must be between 0.25 and 4.0, got {speed}.")
         if seek_seconds < 0:
             raise InvalidArgumentError(f"seek_seconds must be >= 0, got {seek_seconds}.")
+
+        if cid not in self._sessions and auto_join:
+            await self.join_group_call(
+                cid,
+                join_as=join_as,
+                muted=muted,
+                video_stopped=not include_video,
+                create_if_missing=create_if_missing,
+            )
 
         session = self._require_session(cid)
         async with session.lock:
@@ -519,6 +532,24 @@ class RTgCalls:
             raise InvalidArgumentError(f"volume must be an integer between 0 and 200, got {volume!r}.")
         session = self._require_session(cid)
         session.controller.set_volume(volume)
+
+    async def mute(self, chat_id: int) -> None:
+        """Mute self in the active Telegram group call."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        session = self._require_session(cid)
+        if session.call_info is None:
+            raise CallNotFoundError(f"No active group call info for chat_id={cid}.")
+        await self._adapter.set_self_muted(cid, session.call_info, muted=True)
+
+    async def unmute(self, chat_id: int) -> None:
+        """Unmute self in the active Telegram group call."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        session = self._require_session(cid)
+        if session.call_info is None:
+            raise CallNotFoundError(f"No active group call info for chat_id={cid}.")
+        await self._adapter.set_self_muted(cid, session.call_info, muted=False)
 
     async def seek(self, chat_id: int, position_seconds: float) -> None:
         """Seek the current track to `position_seconds`."""
