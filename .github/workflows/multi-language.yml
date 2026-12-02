@@ -77,8 +77,9 @@ jobs:
 
       - name: Install Kotlin & test Kotlin JNI binding
         run: |
-          sudo apt-get update && sudo apt-get install -y kotlin
-          kotlinc bindings/kotlin/RTgCoreTest.kt -cp bindings/java/out -include-runtime -d bindings/java/out/kotlin-test.jar
+          curl -fsSL -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
+          unzip -q /tmp/kotlin.zip -d /tmp/kotlin
+          /tmp/kotlin/kotlinc/bin/kotlinc bindings/kotlin/RTgCoreTest.kt -cp bindings/java/out -include-runtime -d bindings/java/out/kotlin-test.jar
           LD_LIBRARY_PATH="$PWD/native/build" java -Djava.library.path=native/build -cp bindings/java/out:bindings/java/out/kotlin-test.jar io.github.thealoneteam.rtgcalls.RTgCoreTestKt
 
       - name: Setup .NET & test C# P/Invoke binding

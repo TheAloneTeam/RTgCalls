@@ -1,5 +1,5 @@
-include LICENSE README.md CHANGELOG.md CONTRIBUTING.md pyproject.toml setup.py
-recursive-include native/include *.hpp
+include LICENSE README.md CHANGELOG.md CONTRIBUTING.md VERSION pyproject.toml setup.py
+recursive-include native/include *.h *.hpp
 recursive-include native/src *.cpp
 recursive-include native/tests *.cpp
 include native/CMakeLists.txt

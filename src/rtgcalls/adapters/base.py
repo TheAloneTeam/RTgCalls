@@ -38,7 +38,8 @@ class TelegramAdapter(ABC):
 
     @property
     @abstractmethod
-    def name(self) -> str: ...
+    def name(self) -> str:
+        ...
 
     @abstractmethod
     async def start(self) -> None:

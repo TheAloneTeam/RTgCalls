@@ -19,6 +19,11 @@ add_library(rtgcore_shared SHARED
     src/c_api.cpp
 )
 set_target_properties(rtgcore_shared PROPERTIES OUTPUT_NAME rtgcore)
+target_compile_definitions(rtgcore PUBLIC RTGCORE_STATIC)
+target_compile_definitions(rtgcore_shared PRIVATE RTGCORE_EXPORTS)
+if(WIN32)
+    set_target_properties(rtgcore PROPERTIES OUTPUT_NAME rtgcore_static)
+endif()
 
 target_include_directories(rtgcore PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include

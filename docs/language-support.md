@@ -16,18 +16,18 @@ RTgCalls is built around a shared C++17 native engine (**RTgCore**) and a stable
 | **C++17** | `RTgCore` headers & static/shared library | **VERIFIED** | `make -C native test` |
 | **JavaScript (Node.js)** | Native N-API addon (`bindings/nodejs/build/rtgcore.node`) | **VERIFIED** | `npm --prefix bindings/nodejs run build && npm --prefix bindings/nodejs test` |
 | **TypeScript** | Type declarations (`bindings/nodejs/index.d.ts`) + N-API addon | **VERIFIED** | `npm --prefix bindings/nodejs test` |
-| **Go** | `cgo` (`bindings/go/rtgcalls.go`) | **EXPERIMENTAL** | `cd bindings/go && go test -v ./...` |
-| **Rust** | `extern "C"` FFI (`bindings/rust/src/lib.rs`) | **EXPERIMENTAL** | `cd bindings/rust && cargo test` |
-| **Java** | JNI (`bindings/java/.../RTgCore.java` + `rtgcore_jni.cpp`) | **EXPERIMENTAL** | `javac` + `librtgcore_jni.so` + `java` |
+| **Go** | `cgo` (`bindings/go/rtgcalls.go`) | **VERIFIED (CI)** | `cd bindings/go && go test -v ./...` |
+| **Rust** | `extern "C"` FFI (`bindings/rust/src/lib.rs`) | **VERIFIED (CI)** | `cd bindings/rust && cargo test` |
+| **Java** | JNI (`bindings/java/.../RTgCore.java` + `rtgcore_jni.cpp`) | **VERIFIED (CI)** | `javac` + `librtgcore_jni.so` + `java` |
 | **Kotlin** | JNI (`bindings/kotlin/RTgCoreTest.kt` -> `RTgCore`) | **EXPERIMENTAL** | `kotlinc` + `java` |
 | **C# (.NET 8)** | P/Invoke (`bindings/csharp/Program.cs`) | **EXPERIMENTAL** | `dotnet run --project bindings/csharp/RTgCalls.csproj` |
 | **Swift** | SwiftPM C modulemap (`bindings/swift`) | **EXPERIMENTAL** | `swift test --package-path bindings/swift` |
-| **Dart** | `dart:ffi` (`bindings/dart/bin/rtgcore_test.dart`) | **EXPERIMENTAL** | `cd bindings/dart && dart pub get && dart run bin/rtgcore_test.dart` |
-| **Ruby** | `Fiddle` (`bindings/ruby/rtgcore_test.rb`) | **EXPERIMENTAL** | `ruby bindings/ruby/rtgcore_test.rb` |
-| **PHP** | `ext-ffi` (`bindings/php/rtgcore_test.php`) | **EXPERIMENTAL** | `php -d ffi.enable=1 bindings/php/rtgcore_test.php` |
-| **Lua (LuaJIT)** | LuaJIT FFI (`bindings/lua/rtgcore_test.lua`) | **EXPERIMENTAL** | `cd bindings/lua && luajit rtgcore_test.lua` |
-| **R** | `.Call` C shim (`bindings/r/rtgcore_r.c`) | **EXPERIMENTAL** | `R CMD SHLIB rtgcore_r.c && Rscript rtgcore_test.R` |
-| **Julia** | `ccall` (`bindings/julia/rtgcore_test.jl`) | **EXPERIMENTAL** | `julia bindings/julia/rtgcore_test.jl` |
+| **Dart** | `dart:ffi` (`bindings/dart/bin/rtgcore_test.dart`) | **VERIFIED (CI)** | `cd bindings/dart && dart pub get && dart run bin/rtgcore_test.dart` |
+| **Ruby** | `Fiddle` (`bindings/ruby/rtgcore_test.rb`) | **VERIFIED (CI)** | `ruby bindings/ruby/rtgcore_test.rb` |
+| **PHP** | `ext-ffi` (`bindings/php/rtgcore_test.php`) | **VERIFIED (CI)** | `php -d ffi.enable=1 bindings/php/rtgcore_test.php` |
+| **Lua (LuaJIT)** | LuaJIT FFI (`bindings/lua/rtgcore_test.lua`) | **VERIFIED (CI)** | `cd bindings/lua && luajit rtgcore_test.lua` |
+| **R** | `.Call` C shim (`bindings/r/rtgcore_r.c`) | **VERIFIED (CI)** | `R CMD SHLIB rtgcore_r.c && Rscript rtgcore_test.R` |
+| **Julia** | `ccall` (`bindings/julia/rtgcore_test.jl`) | **VERIFIED (CI)** | `julia bindings/julia/rtgcore_test.jl` |
 
 ## Thread-Safety & ABI Policy
 

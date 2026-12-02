@@ -8,7 +8,13 @@ extern "C" {
 #endif
 
 #if defined(_WIN32)
-#  define RTGCORE_API __declspec(dllexport)
+#  if defined(RTGCORE_STATIC)
+#    define RTGCORE_API
+#  elif defined(RTGCORE_EXPORTS)
+#    define RTGCORE_API __declspec(dllexport)
+#  else
+#    define RTGCORE_API __declspec(dllimport)
+#  endif
 #elif defined(__GNUC__) || defined(__clang__)
 #  define RTGCORE_API __attribute__((visibility("default")))
 #else
