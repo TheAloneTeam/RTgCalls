@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import os
 import statistics
-import subprocess
 import tempfile
 import time
 import tracemalloc
@@ -46,24 +45,24 @@ def benchmark_pcm_processing(iterations: int = 5000) -> None:
 async def benchmark_concurrent_streams(num_chats: int = 5) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         wav_path = os.path.join(tmp, "bench.wav")
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=frequency=440:duration=0.5",
-                "-ar",
-                "48000",
-                "-ac",
-                "2",
-                wav_path,
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.5",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            wav_path,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
         )
+        rc = await proc.wait()
+        if rc != 0:
+            raise RuntimeError(f"ffmpeg benchmark fixture failed with exit code {rc}")
 
         tracemalloc.start()
         adapter = MockTelegramAdapter()

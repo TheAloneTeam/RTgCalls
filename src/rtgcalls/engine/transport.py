@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
-from typing import Callable
+from collections.abc import Callable
 
 from rtgcalls.config import AudioConfig, VideoConfig
 from rtgcalls.engine.base import TransportSession

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 import contextlib
-from dataclasses import dataclass
 import logging
 import time
-from typing import Awaitable, Callable
+from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 from rtgcalls.audio import AudioStream
 from rtgcalls.config import AudioConfig, BufferConfig, VideoConfig

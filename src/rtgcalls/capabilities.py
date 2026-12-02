@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import importlib.util
 import platform
 import shutil
 import sys
+from dataclasses import dataclass
 
 from rtgcalls.engine.native_engine import is_native_available
 from rtgcalls.version import __version__

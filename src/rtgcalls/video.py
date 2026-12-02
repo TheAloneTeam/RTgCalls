@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 import contextlib
 import logging
+from collections import deque
 
 from rtgcalls.config import BufferConfig, VideoConfig
 from rtgcalls.exceptions import (

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from dataclasses import dataclass, field
 import logging
+from dataclasses import dataclass, field
 from typing import Any
 
 from rtgcalls.client import RTgCalls
@@ -182,9 +182,6 @@ class MultiAccountRTgCalls:
         return results
 
     async def _health_monitor_loop(self) -> None:
-        try:
-            while self._started:
-                await asyncio.sleep(self._health_interval)
-                await self.check_health()
-        except asyncio.CancelledError:
-            raise
+        while self._started:
+            await asyncio.sleep(self._health_interval)
+            await self.check_health()

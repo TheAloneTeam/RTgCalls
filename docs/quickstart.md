@@ -1,6 +1,6 @@
 # Quick Start
 
-See [examples/basic_playback.py](../examples/basic_playback.py) and [examples/event_handlers.py](../examples/event_handlers.py) for runnable scripts.
+See [basic_playback.py](https://github.com/TheAloneTeam/RTgCalls/blob/main/examples/basic_playback.py) and [event_handlers.py](https://github.com/TheAloneTeam/RTgCalls/blob/main/examples/event_handlers.py) for runnable scripts.
 
 ```python
 import asyncio

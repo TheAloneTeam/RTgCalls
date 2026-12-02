@@ -86,5 +86,8 @@ exclude = ["build/", "dist/", "native/"]
 
 [tool.ruff]
 target-version = "py310"
-line-length = 100
+line-length = 110
 src = ["src", "tests"]
+
+[tool.ruff.lint]
+ignore = ["BLE001"]

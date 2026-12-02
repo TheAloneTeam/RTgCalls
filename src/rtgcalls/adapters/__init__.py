@@ -22,7 +22,7 @@ def detect_adapter(client: Any) -> TelegramAdapter:
         return client
 
     module_name = type(client).__module__.lower()
-    if module_name.startswith("pyrogram") or module_name.startswith("hydrogram"):
+    if module_name.startswith(("pyrogram", "hydrogram")):
         return PyrogramAdapter(client)
     if module_name.startswith("telethon"):
         return TelethonAdapter(client)

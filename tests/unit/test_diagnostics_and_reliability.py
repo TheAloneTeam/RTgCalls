@@ -8,10 +8,12 @@ from rtgcalls import (
     MockTelegramAdapter,
     MockTransport,
     RTgCalls,
+    UnsupportedMediaError,
     collect_diagnostics,
     get_capabilities,
 )
 from rtgcalls.adapters.base import GroupCallInfo
+from rtgcalls.utils.media_probe import validate_source
 
 
 class _FailingStartAdapter(MockTelegramAdapter):
@@ -70,6 +72,10 @@ class TestDiagnosticsAndReliability(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(transport.sessions, {})
         finally:
             await failing_join.stop()
+
+    def test_windows_drive_letter_not_treated_as_url_scheme(self) -> None:
+        with self.assertRaises(UnsupportedMediaError):
+            validate_source(r"C:\nonexistent\audio.mp3")
 
 
 if __name__ == "__main__":

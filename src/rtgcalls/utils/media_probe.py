@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -43,7 +43,9 @@ def validate_source(source: str) -> str:
     cleaned = source.strip()
     parsed = urlparse(cleaned)
     scheme = parsed.scheme.lower()
-    if scheme:
+    # Treat single-letter schemes (e.g. "C:\path\file.mp3") as Windows local paths, not URL schemes.
+    is_windows_drive = len(scheme) == 1 and scheme.isalpha()
+    if scheme and not is_windows_drive:
         if scheme not in _ALLOWED_SCHEMES:
             raise InvalidArgumentError(f"Unsupported media URL scheme: {scheme!r}.")
         if scheme == "file":

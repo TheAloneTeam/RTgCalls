@@ -10,8 +10,6 @@ from rtgcalls.adapters import (
 )
 from rtgcalls.capabilities import Capabilities, get_capabilities
 from rtgcalls.client import RTgCalls
-from rtgcalls.diagnostics import DiagnosticsSnapshot, collect_diagnostics
-from rtgcalls.enums import MediaBackend, TransportKind
 from rtgcalls.config import (
     AudioConfig,
     BufferConfig,
@@ -19,6 +17,7 @@ from rtgcalls.config import (
     RTgCallsConfig,
     VideoConfig,
 )
+from rtgcalls.diagnostics import DiagnosticsSnapshot, collect_diagnostics
 from rtgcalls.engine import (
     ExternalWebRTCTransport,
     LoopbackTransport,
@@ -29,6 +28,7 @@ from rtgcalls.engine import (
     PythonMediaEngine,
     is_native_available,
 )
+from rtgcalls.enums import MediaBackend, TransportKind
 from rtgcalls.events import EventType
 from rtgcalls.exceptions import (
     AdapterError,

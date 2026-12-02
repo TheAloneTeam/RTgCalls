@@ -1,6 +1,6 @@
 # Benchmarks & Performance
 
-Reproducible benchmark script: [benchmarks/benchmark_engine.py](../benchmarks/benchmark_engine.py).
+Reproducible benchmark script: [benchmarks/benchmark_engine.py](https://github.com/TheAloneTeam/RTgCalls/blob/main/benchmarks/benchmark_engine.py).
 
 ## Measured Results (Linux x86_64, Python 3.11.2, g++ 12.2.0 `-O3`)
 

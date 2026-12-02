@@ -33,7 +33,8 @@ nav:
   - Video Streaming: video-streaming.md
   - Events: events.md
   - Error Handling: error-handling.md
-  - Performance & Benchmarks: benchmarks.md
+  - Performance: performance.md
+  - Benchmarks: benchmarks.md
   - Security: security.md
   - Compatibility: compatibility.md
   - Deployment: deployment.md
