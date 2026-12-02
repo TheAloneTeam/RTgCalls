@@ -223,10 +223,22 @@ rooms.joinRoom(room.roomId, { participantId: "bob" });</code></pre>
                 <td><code>dotnet run --project bindings/csharp</code></td>
               </tr>
               <tr>
-                <td>Ruby / Dart / Lua</td>
-                <td><code>bindings/{ruby,dart,lua}</code> (Fiddle / FFI)</td>
-                <td><span class="badge pending">FFI Ready</span></td>
-                <td>Targets <code>librtgcore.so</code> (ABI v1)</td>
+                <td>Ruby (Fiddle)</td>
+                <td><code>bindings/ruby</code> (<code>rtgcore_test.rb</code>)</td>
+                <td><span class="badge ok">CI Workflow</span></td>
+                <td><code>ruby bindings/ruby/rtgcore_test.rb</code></td>
+              </tr>
+              <tr>
+                <td>Dart (<code>dart:ffi</code>)</td>
+                <td><code>bindings/dart</code> (<code>rtgcore_test.dart</code>)</td>
+                <td><span class="badge ok">CI Workflow</span></td>
+                <td><code>dart run bin/rtgcore_test.dart</code></td>
+              </tr>
+              <tr>
+                <td>Lua (LuaJIT FFI)</td>
+                <td><code>bindings/lua</code> (<code>rtgcore_test.lua</code>)</td>
+                <td><span class="badge ok">CI Workflow</span></td>
+                <td><code>luajit bindings/lua/rtgcore_test.lua</code></td>
               </tr>
             </tbody>
           </table>

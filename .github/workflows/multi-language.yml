@@ -73,3 +73,14 @@ jobs:
 
       - name: Run Ruby Fiddle test
         run: ruby bindings/ruby/rtgcore_test.rb
+
+      - name: Setup Dart & test Dart FFI binding
+        uses: dart-lang/setup-dart@v1
+
+      - name: Run Dart FFI test
+        run: cd bindings/dart && dart pub get && dart run bin/rtgcore_test.dart
+
+      - name: Install LuaJIT & test Lua FFI binding
+        run: |
+          sudo apt-get install -y luajit
+          cd bindings/lua && luajit rtgcore_test.lua
