@@ -38,8 +38,10 @@ class _FailingJoinAdapter(MockTelegramAdapter):
 
 class TestDiagnosticsAndReliability(unittest.IsolatedAsyncioTestCase):
     async def test_capabilities_and_diagnostics(self) -> None:
+        from rtgcalls.version import __version__
+
         caps = get_capabilities()
-        self.assertEqual(caps.version, "0.1.0")
+        self.assertEqual(caps.version, __version__)
         self.assertEqual(caps.live_webrtc_transport_bundled, is_webrtc_available())
 
         calls = RTgCalls(MockTelegramAdapter(), transport=MockTransport())

@@ -70,16 +70,18 @@ class TestSyncVersion(unittest.TestCase):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
 
-            # Introduce drift in two files while keeping VERSION at 0.1.0
+            current_version = (root / "VERSION").read_text(encoding="utf-8").strip()
+
+            # Introduce drift in two files while keeping VERSION unchanged
             pkg_json = root / "bindings" / "nodejs" / "package.json"
             pkg_json.write_text(
-                pkg_json.read_text(encoding="utf-8").replace('"0.1.0"', '"0.0.9"'),
+                pkg_json.read_text(encoding="utf-8").replace(f'"{current_version}"', '"0.0.9"'),
                 encoding="utf-8",
             )
             csproj = root / "bindings" / "csharp" / "RTgCalls.csproj"
             csproj.write_text(
                 csproj.read_text(encoding="utf-8").replace(
-                    "<Version>0.1.0</Version>", "<Version>0.0.9</Version>"
+                    f"<Version>{current_version}</Version>", "<Version>0.0.9</Version>"
                 ),
                 encoding="utf-8",
             )
@@ -89,9 +91,9 @@ class TestSyncVersion(unittest.TestCase):
             self.assertEqual(sync_main(["--check", "--root", str(root)]), 0)
             # Idempotent second write
             self.assertEqual(sync_main(["--write", "--root", str(root)]), 0)
-            self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), "0.1.0")
-            self.assertIn('"0.1.0"', pkg_json.read_text(encoding="utf-8"))
-            self.assertIn("<Version>0.1.0</Version>", csproj.read_text(encoding="utf-8"))
+            self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), current_version)
+            self.assertIn(f'"{current_version}"', pkg_json.read_text(encoding="utf-8"))
+            self.assertIn(f"<Version>{current_version}</Version>", csproj.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

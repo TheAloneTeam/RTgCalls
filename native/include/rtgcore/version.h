@@ -1,3 +1,3 @@
 #pragma once
 
-#define RTGCORE_VERSION "0.1.0"
+#define RTGCORE_VERSION "0.1.1"
