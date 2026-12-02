@@ -7,6 +7,7 @@
 
 #include "rtgcore/audio_processor.hpp"
 #include "rtgcore/ring_buffer.hpp"
+#include "rtgcore/version.h"
 #include "rtgcore/video_buffer.hpp"
 
 struct rtgcore_ring_buffer {
@@ -28,7 +29,7 @@ std::atomic<bool> g_initialized{false};
 extern "C" {
 
 const char* rtgcore_version(void) {
-    return "0.1.0";
+    return RTGCORE_VERSION;
 }
 
 uint32_t rtgcore_abi_version(void) {

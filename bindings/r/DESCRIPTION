@@ -1,0 +1,6 @@
+Package: rtgcalls
+Title: R Bindings for RTgCalls / RTgCore
+Version: 0.1.0
+Description: R C-interface bindings for RTgCalls RTgCore native audio/ring-buffer engine.
+License: MIT
+Encoding: UTF-8

@@ -1,0 +1,5 @@
+module CRTgCore [system] {
+    header "shim.h"
+    link "rtgcore"
+    export *
+}

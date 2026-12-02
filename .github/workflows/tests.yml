@@ -34,6 +34,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev,pyrogram,telethon]"
       - name: Run linter
-        run: flake8 src tests examples benchmarks --max-line-length=110
+        run: flake8 src tests examples benchmarks scripts --max-line-length=110
       - name: Run unit, streaming, and compatibility tests
         run: pytest -v

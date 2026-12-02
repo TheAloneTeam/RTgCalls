@@ -11,5 +11,6 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install flake8 ruff
-      - run: flake8 src tests examples benchmarks --max-line-length=110
-      - run: ruff check src tests examples benchmarks
+      - run: python3 scripts/sync_version.py --check
+      - run: flake8 src tests examples benchmarks scripts --max-line-length=110
+      - run: ruff check src tests examples benchmarks scripts

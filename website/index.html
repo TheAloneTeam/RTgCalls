@@ -201,44 +201,68 @@ rooms.joinRoom(room.roomId, { participantId: "bob" });</code></pre>
               <tr>
                 <td>Go (cgo)</td>
                 <td><code>bindings/go</code> (<code>rtgcalls.go</code>)</td>
-                <td><span class="badge ok">CI Workflow</span></td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
                 <td><code>cd bindings/go &amp;&amp; go test -v ./...</code></td>
               </tr>
               <tr>
                 <td>Rust (FFI)</td>
                 <td><code>bindings/rust</code> (<code>Cargo.toml</code>)</td>
-                <td><span class="badge ok">CI Workflow</span></td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
                 <td><code>cd bindings/rust &amp;&amp; cargo test</code></td>
               </tr>
               <tr>
                 <td>Java / Kotlin (JNI)</td>
-                <td><code>bindings/java</code> (<code>RTgCore.java</code>)</td>
-                <td><span class="badge ok">CI Workflow</span></td>
-                <td><code>javac</code> + <code>librtgcore_jni.so</code></td>
+                <td><code>bindings/java</code> &amp; <code>bindings/kotlin</code></td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
+                <td><code>javac</code> / <code>kotlinc</code> + <code>librtgcore_jni.so</code></td>
               </tr>
               <tr>
                 <td>C# (.NET 8 P/Invoke)</td>
                 <td><code>bindings/csharp</code> (<code>RTgCalls.csproj</code>)</td>
-                <td><span class="badge ok">CI Workflow</span></td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
                 <td><code>dotnet run --project bindings/csharp</code></td>
+              </tr>
+              <tr>
+                <td>Swift (SwiftPM)</td>
+                <td><code>bindings/swift</code> (<code>Package.swift</code>)</td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
+                <td><code>swift test --package-path bindings/swift</code></td>
               </tr>
               <tr>
                 <td>Ruby (Fiddle)</td>
                 <td><code>bindings/ruby</code> (<code>rtgcore_test.rb</code>)</td>
-                <td><span class="badge ok">CI Workflow</span></td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
                 <td><code>ruby bindings/ruby/rtgcore_test.rb</code></td>
               </tr>
               <tr>
                 <td>Dart (<code>dart:ffi</code>)</td>
                 <td><code>bindings/dart</code> (<code>rtgcore_test.dart</code>)</td>
-                <td><span class="badge ok">CI Workflow</span></td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
                 <td><code>dart run bin/rtgcore_test.dart</code></td>
+              </tr>
+              <tr>
+                <td>PHP (<code>ext-ffi</code>)</td>
+                <td><code>bindings/php</code> (<code>rtgcore_test.php</code>)</td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
+                <td><code>php -d ffi.enable=1 rtgcore_test.php</code></td>
               </tr>
               <tr>
                 <td>Lua (LuaJIT FFI)</td>
                 <td><code>bindings/lua</code> (<code>rtgcore_test.lua</code>)</td>
-                <td><span class="badge ok">CI Workflow</span></td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
                 <td><code>luajit bindings/lua/rtgcore_test.lua</code></td>
+              </tr>
+              <tr>
+                <td>R (<code>.Call</code> C shim)</td>
+                <td><code>bindings/r</code> (<code>rtgcore_test.R</code>)</td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
+                <td><code>R CMD SHLIB rtgcore_r.c &amp;&amp; Rscript rtgcore_test.R</code></td>
+              </tr>
+              <tr>
+                <td>Julia (<code>ccall</code>)</td>
+                <td><code>bindings/julia</code> (<code>rtgcore_test.jl</code>)</td>
+                <td><span class="badge pending">Experimental (CI)</span></td>
+                <td><code>julia bindings/julia/rtgcore_test.jl</code></td>
               </tr>
             </tbody>
           </table>

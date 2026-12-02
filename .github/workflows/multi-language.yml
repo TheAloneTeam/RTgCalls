@@ -6,8 +6,11 @@ on:
   pull_request:
     branches: ["main"]
 
+permissions:
+  contents: read
+
 jobs:
-  multi-language:
+  core-python-node:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,11 +34,19 @@ jobs:
       - name: Test Python
         run: python -m unittest discover -s tests -v
 
-      - name: Build & test Node.js N-API
+      - name: Build & test Node.js N-API & TypeScript declarations
         run: |
           mkdir -p bindings/nodejs/build
           npm --prefix bindings/nodejs run build
           npm --prefix bindings/nodejs test
+
+  compiled-and-jvm-bindings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build RTgCore shared library
+        run: make -C native
 
       - name: Setup Go & test Go cgo binding
         uses: actions/setup-go@v5
@@ -64,6 +75,12 @@ jobs:
             -o native/build/librtgcore_jni.so
           java -Djava.library.path=native/build -cp bindings/java/out io.github.thealoneteam.rtgcalls.RTgCore
 
+      - name: Install Kotlin & test Kotlin JNI binding
+        run: |
+          sudo apt-get update && sudo apt-get install -y kotlin
+          kotlinc bindings/kotlin/RTgCoreTest.kt -cp bindings/java/out -include-runtime -d bindings/java/out/kotlin-test.jar
+          java -Djava.library.path=native/build -cp bindings/java/out:bindings/java/out/kotlin-test.jar io.github.thealoneteam.rtgcalls.RTgCoreTestKt
+
       - name: Setup .NET & test C# P/Invoke binding
         uses: actions/setup-dotnet@v4
         with:
@@ -71,16 +88,39 @@ jobs:
       - name: Run C# P/Invoke test
         run: LD_LIBRARY_PATH=$PWD/native/build dotnet run --project bindings/csharp/RTgCalls.csproj
 
+      - name: Setup Swift & test Swift binding
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "5.10"
+      - name: Run Swift tests
+        run: LD_LIBRARY_PATH=$PWD/native/build swift test --package-path bindings/swift
+
+  scripting-bindings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build RTgCore shared library
+        run: make -C native
+
       - name: Run Ruby Fiddle test
         run: ruby bindings/ruby/rtgcore_test.rb
 
       - name: Setup Dart & test Dart FFI binding
         uses: dart-lang/setup-dart@v1
-
       - name: Run Dart FFI test
         run: cd bindings/dart && dart pub get && dart run bin/rtgcore_test.dart
 
-      - name: Install LuaJIT & test Lua FFI binding
+      - name: Install LuaJIT, PHP, and R & run FFI tests
         run: |
-          sudo apt-get install -y luajit
+          sudo apt-get update && sudo apt-get install -y luajit php-cli r-base-core
           cd bindings/lua && luajit rtgcore_test.lua
+          cd ../php && php -d ffi.enable=1 rtgcore_test.php
+          cd ../r && PKG_CPPFLAGS="-I../../native/include" PKG_LIBS="-L../../native/build -lrtgcore -Wl,-rpath,$PWD/../../native/build" R CMD SHLIB rtgcore_r.c && Rscript rtgcore_test.R
+
+      - name: Setup Julia & test Julia FFI binding
+        uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.10"
+      - name: Run Julia FFI test
+        run: julia bindings/julia/rtgcore_test.jl

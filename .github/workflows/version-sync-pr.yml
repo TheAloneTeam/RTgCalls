@@ -1,0 +1,105 @@
+name: Version Sync Pull Request
+
+on:
+  push:
+    branches-ignore:
+      - "main"
+      - "automation/version-sync**"
+    paths:
+      - "VERSION"
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: "Base branch for the version-sync Pull Request"
+        required: false
+        default: "main"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: version-sync-pr-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  sync-version-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate and synchronize version metadata
+        id: sync
+        run: |
+          SELECTED_VERSION="$(tr -d '[:space:]' < VERSION)"
+          echo "selected_version=${SELECTED_VERSION}" >> "$GITHUB_OUTPUT"
+          python3 scripts/sync_version.py --write
+          python3 scripts/sync_version.py --check
+
+          CHANGED_FILES="$(git status --porcelain | awk '{print $2}' | tr '\n' ' ')"
+          echo "changed_files=${CHANGED_FILES}" >> "$GITHUB_OUTPUT"
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update automation branch and Pull Request
+        if: steps.sync.outputs.has_changes == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_BRANCH: ${{ github.event.inputs.target_branch || 'main' }}
+          SELECTED_VERSION: ${{ steps.sync.outputs.selected_version }}
+          SOURCE_BRANCH: ${{ github.ref_name }}
+        run: |
+          SAFE_SOURCE="$(echo "${SOURCE_BRANCH}" | tr '/ ' '--')"
+          SYNC_BRANCH="automation/version-sync-${SAFE_SOURCE}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "${SYNC_BRANCH}"
+          git add -A
+          git commit -m "chore(version): sync metadata to ${SELECTED_VERSION}"
+
+          # Idempotent push: only force-push the dedicated automation branch
+          git push --force-with-lease origin "${SYNC_BRANCH}"
+
+          CHANGED_LIST="$(git diff --name-only origin/${BASE_BRANCH}...HEAD | sed 's/^/- `/' | sed 's/$/`/' )"
+
+          PR_BODY=$(cat <<EOF
+          ## Automated Version Synchronization
+
+          - **Authoritative \`VERSION\`**: \`${SELECTED_VERSION}\`
+          - **Source branch**: \`${SOURCE_BRANCH}\`
+          - **Automation branch**: \`${SYNC_BRANCH}\`
+          - **Validation**: \`python3 scripts/sync_version.py --check\` passed
+
+          ### Changed Files
+          ${CHANGED_LIST}
+
+          > Note: This PR never increments \`VERSION\` automatically and never modifies \`RTGCORE_ABI_VERSION\`.
+          > A maintainer must review and merge this PR manually.
+          EOF
+          )
+
+          EXISTING_PR="$(gh pr list --base "${BASE_BRANCH}" --head "${SYNC_BRANCH}" --state open --json number --jq '.[0].number // ""')"
+          if [ -n "${EXISTING_PR}" ]; then
+            gh pr edit "${EXISTING_PR}" \
+              --title "chore(version): sync metadata to ${SELECTED_VERSION}" \
+              --body "${PR_BODY}"
+          else
+            gh pr create \
+              --base "${BASE_BRANCH}" \
+              --head "${SYNC_BRANCH}" \
+              --title "chore(version): sync metadata to ${SELECTED_VERSION}" \
+              --body "${PR_BODY}"
+          fi

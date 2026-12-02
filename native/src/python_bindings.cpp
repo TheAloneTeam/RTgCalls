@@ -8,6 +8,7 @@
 
 #include "rtgcore/audio_processor.hpp"
 #include "rtgcore/ring_buffer.hpp"
+#include "rtgcore/version.h"
 #include "rtgcore/video_buffer.hpp"
 
 namespace {
@@ -236,7 +237,7 @@ PyTypeObject VideoFrameBufferType = {
 };
 
 PyObject* py_version(PyObject* Py_UNUSED(self), PyObject* Py_UNUSED(ignored)) {
-    return PyUnicode_FromString("0.1.0");
+    return PyUnicode_FromString(RTGCORE_VERSION);
 }
 
 PyObject* py_scale_pcm16_volume(PyObject* Py_UNUSED(self), PyObject* args) {
