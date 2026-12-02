@@ -130,12 +130,14 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
 
     async def test_aiortc_missing_dependency_raises_actionable_error(self) -> None:
         transport = AiortcWebRTCTransport()
-        with patch(
-            "rtgcalls.engine.webrtc_transport._require_webrtc",
-            side_effect=TransportError("missing aiortc"),
+        with (
+            patch(
+                "rtgcalls.engine.webrtc_transport._require_webrtc",
+                side_effect=TransportError("missing aiortc"),
+            ),
+            self.assertRaises(TransportError),
         ):
-            with self.assertRaises(TransportError):
-                await transport.create_offer(100, AudioConfig())
+            await transport.create_offer(100, AudioConfig())
 
     def test_capabilities_reports_webrtc_availability(self) -> None:
         caps = get_capabilities()

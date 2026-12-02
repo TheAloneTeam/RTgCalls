@@ -92,7 +92,7 @@ class TelegramAdapter(ABC):
         self, chat_id: int, call: GroupCallInfo, *, video_stopped: bool
     ) -> None:
         """Toggle the local participant's video_stopped flag in the group call."""
-        return None
+        return
 
     def set_participant_callback(self, callback: ParticipantCallback | None) -> None:
         """Register an optional callback for participant updates."""
