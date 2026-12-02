@@ -6,23 +6,28 @@ import asyncio
 import json
 import logging
 import unittest
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from rtgcalls import (
     AiortcWebRTCTransport,
     AudioConfig,
     ExternalWebRTCTransport,
+    RTgCalls,
     TransportError,
     VideoConfig,
     get_capabilities,
     is_webrtc_available,
 )
+from rtgcalls.adapters import MockTelegramAdapter
 from rtgcalls.engine import (
+    LoopbackTransport,
     build_sdp_answer_from_telegram,
     extract_telegram_offer_params,
     sdp_to_telegram_transport,
 )
+from rtgcalls.engine.webrtc_transport import _WebRTCSession
 from rtgcalls.utils.logging import configure_logging
 
 
@@ -144,9 +149,6 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caps.live_webrtc_transport_bundled, is_webrtc_available())
 
     async def test_connecting_state_does_not_drop_ready_session(self) -> None:
-        from types import SimpleNamespace
-        from rtgcalls.engine.webrtc_transport import _WebRTCSession
-
         handlers: dict[str, Any] = {}
 
         class FakePC:
@@ -371,9 +373,6 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
         self.assertIn("typ host tcptype passive generation 0", sdp)
 
     async def test_send_video_frame_queues_when_video_track_attached(self) -> None:
-        from types import SimpleNamespace
-        from rtgcalls.engine.webrtc_transport import _WebRTCSession
-
         transport = AiortcWebRTCTransport(max_video_frames=4)
         session = _WebRTCSession(
             chat_id=-100456,
@@ -395,11 +394,6 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stats["video_bytes_sent"], len(yuv))
 
     async def test_client_audio_then_video_upgrade_negotiates_video_and_toggles_flag(self) -> None:
-        from unittest.mock import AsyncMock
-        from rtgcalls import RTgCalls
-        from rtgcalls.adapters import MockTelegramAdapter
-        from rtgcalls.engine import LoopbackTransport
-
         adapter = MockTelegramAdapter()
         transport = LoopbackTransport()
         app = RTgCalls(adapter, transport=transport)
