@@ -164,6 +164,45 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
         await handlers["connectionstatechange"]()
         self.assertFalse(session.connected)
 
+    def test_prefer_opus_payload_type_rewrites_to_111(self) -> None:
+        from rtgcalls.engine.webrtc_transport import _prefer_opus_payload_type
+
+        sdp = "\r\n".join(
+            [
+                "v=0",
+                "m=audio 9 UDP/TLS/RTP/SAVPF 96 97 0 8",
+                "a=rtpmap:96 opus/48000/2",
+                "a=fmtp:96 minptime=10;useinbandfec=1",
+                "a=rtcp-fb:96 transport-cc",
+                "a=rtpmap:97 red/48000/2",
+                "",
+            ]
+        )
+        rewritten = _prefer_opus_payload_type(sdp, target_pt=111)
+        self.assertIn("m=audio 9 UDP/TLS/RTP/SAVPF 111 97 0 8", rewritten)
+        self.assertIn("a=rtpmap:111 opus/48000/2", rewritten)
+        self.assertIn("a=fmtp:111 minptime=10;useinbandfec=1", rewritten)
+        self.assertIn("a=rtcp-fb:111 transport-cc", rewritten)
+        self.assertIn("a=rtpmap:97 red/48000/2", rewritten)
+
+    def test_extract_telegram_offer_params_wraps_unsigned_ssrc_to_int32(self) -> None:
+        sdp = SAMPLE_LOCAL_SDP.replace("a=ssrc:1424684514", "a=ssrc:3000000000")
+        params = extract_telegram_offer_params(sdp)
+        self.assertEqual(params["ssrc"], 3000000000 - 0x100000000)
+
+    def test_configure_logging_respects_existing_level(self) -> None:
+        import logging
+        from rtgcalls.utils.logging import configure_logging
+
+        rtg_logger = logging.getLogger("rtgcalls")
+        old_level = rtg_logger.level
+        try:
+            rtg_logger.setLevel(logging.ERROR)
+            configure_logging()
+            self.assertEqual(rtg_logger.level, logging.ERROR)
+        finally:
+            rtg_logger.setLevel(old_level)
+
 
 if __name__ == "__main__":
     unittest.main()

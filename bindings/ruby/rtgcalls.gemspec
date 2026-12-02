@@ -1,6 +1,6 @@
 Gem::Specification.new do |spec|
   spec.name          = "rtgcalls"
-  spec.version       = "0.1.2"
+  spec.version       = "0.1.3"
   spec.authors       = ["RTgCalls Contributors"]
   spec.summary       = "Ruby Fiddle bindings for RTgCalls / RTgCore"
   spec.homepage      = "https://github.com/TheAloneTeam/RTgCalls"

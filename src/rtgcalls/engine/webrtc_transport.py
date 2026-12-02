@@ -72,6 +72,8 @@ def extract_telegram_offer_params(sdp: str) -> dict[str, Any]:
             match = re.match(r"^a=ssrc:(\d+)\b", line)
             if match:
                 ssrc_val = int(match.group(1))
+                if ssrc_val >= 0x80000000:
+                    ssrc_val -= 0x100000000
                 if ssrc_val not in ssrcs:
                     ssrcs.append(ssrc_val)
 
@@ -86,6 +88,71 @@ def extract_telegram_offer_params(sdp: str) -> dict[str, Any]:
         "fingerprints": fingerprints,
         "ssrc": ssrcs[0],
     }
+
+
+def _prefer_opus_payload_type(sdp: str, target_pt: int = 111) -> str:
+    """Rewrite SDP so `opus/48000` uses `target_pt` (111 for Telegram SFU)."""
+    target = str(target_pt)
+    lines = sdp.splitlines()
+    in_audio = False
+    opus_pt: str | None = None
+    audio_pts: list[str] = []
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("m="):
+            in_audio = stripped.startswith("m=audio ")
+            if in_audio:
+                parts = stripped.split()
+                audio_pts = parts[3:]
+            continue
+        if in_audio and stripped.startswith("a=rtpmap:"):
+            match = re.match(r"^a=rtpmap:(\d+)\s+opus/48000\b", stripped, re.IGNORECASE)
+            if match:
+                opus_pt = match.group(1)
+                break
+
+    if opus_pt is None:
+        return sdp
+
+    swap_pt = target if target in audio_pts and target != opus_pt else None
+    new_lines: list[str] = []
+    in_audio = False
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("m="):
+            in_audio = stripped.startswith("m=audio ")
+            if in_audio:
+                parts = stripped.split()
+                pts = parts[3:]
+                mapped: list[str] = []
+                for pt in pts:
+                    if pt == opus_pt:
+                        mapped.append(target)
+                    elif swap_pt is not None and pt == swap_pt:
+                        mapped.append(opus_pt)
+                    else:
+                        mapped.append(pt)
+                if target in mapped:
+                    mapped = [target] + [pt for pt in mapped if pt != target]
+                new_lines.append(" ".join(parts[:3] + mapped))
+                continue
+        elif in_audio:
+            pt_match = re.match(r"^(a=(?:rtpmap|fmtp|rtcp-fb):)(\d+)(\s+.*)$", stripped)
+            if pt_match:
+                prefix, pt, rest = pt_match.groups()
+                if pt == opus_pt:
+                    new_lines.append(f"{prefix}{target}{rest}")
+                    continue
+                if swap_pt is not None and pt == swap_pt:
+                    new_lines.append(f"{prefix}{opus_pt}{rest}")
+                    continue
+        new_lines.append(line)
+
+    suffix = "\r\n" if "\r\n" in sdp else "\n"
+    trailing = suffix if sdp.endswith(("\r\n", "\n")) else ""
+    return suffix.join(new_lines) + trailing
 
 
 def sdp_to_telegram_transport(sdp: str) -> dict[str, Any]:
@@ -358,7 +425,13 @@ class AiortcWebRTCTransport:
         try:
             pc.addTrack(audio_track)
             offer = await asyncio.wait_for(pc.createOffer(), timeout=self._timeout)
-            await asyncio.wait_for(pc.setLocalDescription(offer), timeout=self._timeout)
+            offer_sdp = _prefer_opus_payload_type(str(offer.sdp), target_pt=111)
+            await asyncio.wait_for(
+                pc.setLocalDescription(
+                    aiortc.RTCSessionDescription(sdp=offer_sdp, type=offer.type)
+                ),
+                timeout=self._timeout,
+            )
             local_sdp = str(pc.localDescription.sdp)
             params = extract_telegram_offer_params(local_sdp)
             offer_json = json.dumps(params)

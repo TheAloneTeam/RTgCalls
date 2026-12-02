@@ -39,10 +39,11 @@ class SecretRedactionFilter(logging.Filter):
 def configure_logging(level: int = logging.INFO) -> logging.Logger:
     """Configure the `rtgcalls` logger with secret redaction."""
     logger = logging.getLogger("rtgcalls")
-    logger.setLevel(level)
+    if logger.level == logging.NOTSET:
+        logger.setLevel(level)
     if not any(isinstance(f, SecretRedactionFilter) for f in logger.filters):
         logger.addFilter(SecretRedactionFilter())
-    if not logger.handlers:
+    if not logger.handlers and not logging.getLogger().handlers:
         handler = logging.StreamHandler()
         handler.setFormatter(
             logging.Formatter("%(asctime)s | %(levelname)-8s | %(name)s | %(message)s")
