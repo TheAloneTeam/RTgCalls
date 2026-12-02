@@ -1,6 +1,6 @@
 {
   "name": "rtgcalls",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Node.js N-API bindings for RTgCalls / RTgCore native media processing and in-memory Room Management.",
   "main": "index.js",
   "types": "index.d.ts",

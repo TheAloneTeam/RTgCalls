@@ -44,16 +44,31 @@ def _require_webrtc() -> tuple[Any, Any]:
     return aiortc, av
 
 
+def _to_signed_int32(val: int) -> int:
+    return val - 0x100000000 if val >= 0x80000000 else val
+
+
 def extract_telegram_offer_params(sdp: str) -> dict[str, Any]:
     """Extract Telegram `phone.JoinGroupCall` DataJSON fields from a local SDP offer."""
     ufrag = ""
     pwd = ""
     fingerprints: list[dict[str, str]] = []
-    ssrcs: list[int] = []
+    audio_ssrcs: list[int] = []
+    video_ssrcs: list[int] = []
+    all_ssrcs: list[int] = []
+    ssrc_groups: list[dict[str, Any]] = []
+    current_media: str | None = None
 
     for raw_line in sdp.splitlines():
         line = raw_line.strip()
-        if line.startswith("a=ice-ufrag:"):
+        if line.startswith("m="):
+            if line.startswith("m=audio "):
+                current_media = "audio"
+            elif line.startswith("m=video "):
+                current_media = "video"
+            else:
+                current_media = None
+        elif line.startswith("a=ice-ufrag:"):
             ufrag = line.split(":", 1)[1].strip()
         elif line.startswith("a=ice-pwd:"):
             pwd = line.split(":", 1)[1].strip()
@@ -71,88 +86,127 @@ def extract_telegram_offer_params(sdp: str) -> dict[str, Any]:
         elif line.startswith("a=ssrc:"):
             match = re.match(r"^a=ssrc:(\d+)\b", line)
             if match:
-                ssrc_val = int(match.group(1))
-                if ssrc_val >= 0x80000000:
-                    ssrc_val -= 0x100000000
-                if ssrc_val not in ssrcs:
-                    ssrcs.append(ssrc_val)
+                ssrc_val = _to_signed_int32(int(match.group(1)))
+                if ssrc_val not in all_ssrcs:
+                    all_ssrcs.append(ssrc_val)
+                if current_media == "audio" and ssrc_val not in audio_ssrcs:
+                    audio_ssrcs.append(ssrc_val)
+                elif current_media == "video" and ssrc_val not in video_ssrcs:
+                    video_ssrcs.append(ssrc_val)
+        elif line.startswith("a=ssrc-group:") and current_media == "video":
+            parts = line.split(":", 1)[1].strip().split()
+            if len(parts) >= 2:
+                semantics = parts[0].upper()
+                sources = [_to_signed_int32(int(s)) for s in parts[1:] if s.isdigit()]
+                if sources:
+                    ssrc_groups.append({"semantics": semantics, "sources": sources})
 
-    if not ufrag or not pwd or not fingerprints or not ssrcs:
+    if not ufrag or not pwd or not fingerprints or not all_ssrcs:
         raise TransportError(
             "Generated WebRTC SDP offer is missing required ICE/DTLS/SSRC parameters."
         )
 
+    if video_ssrcs and not any(g.get("semantics") == "SIM" for g in ssrc_groups):
+        ssrc_groups.insert(0, {"semantics": "SIM", "sources": [video_ssrcs[0]]})
+
+    primary_ssrc = audio_ssrcs[0] if audio_ssrcs else all_ssrcs[0]
     return {
         "ufrag": ufrag,
         "pwd": pwd,
         "fingerprints": fingerprints,
-        "ssrc": ssrcs[0],
+        "ssrc": primary_ssrc,
+        "ssrc-groups": ssrc_groups,
     }
 
 
-def _prefer_opus_payload_type(sdp: str, target_pt: int = 111) -> str:
-    """Rewrite SDP so `opus/48000` uses `target_pt` (111 for Telegram SFU)."""
+def _prefer_media_payload_type(
+    sdp: str,
+    *,
+    media_prefix: str,
+    codec_pattern: str,
+    target_pt: int,
+) -> str:
+    """Rewrite SDP so the matching codec in `media_prefix` uses `target_pt`."""
     target = str(target_pt)
     lines = sdp.splitlines()
-    in_audio = False
-    opus_pt: str | None = None
-    audio_pts: list[str] = []
+    in_section = False
+    found_pt: str | None = None
+    section_pts: list[str] = []
 
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("m="):
-            in_audio = stripped.startswith("m=audio ")
-            if in_audio:
-                parts = stripped.split()
-                audio_pts = parts[3:]
+            in_section = stripped.startswith(media_prefix)
+            if in_section:
+                section_pts = stripped.split()[3:]
             continue
-        if in_audio and stripped.startswith("a=rtpmap:"):
-            match = re.match(r"^a=rtpmap:(\d+)\s+opus/48000\b", stripped, re.IGNORECASE)
+        if in_section and stripped.startswith("a=rtpmap:"):
+            match = re.match(rf"^a=rtpmap:(\d+)\s+{codec_pattern}\b", stripped, re.IGNORECASE)
             if match:
-                opus_pt = match.group(1)
+                found_pt = match.group(1)
                 break
 
-    if opus_pt is None:
+    if found_pt is None:
         return sdp
 
-    swap_pt = target if target in audio_pts and target != opus_pt else None
+    swap_pt = target if target in section_pts and target != found_pt else None
     new_lines: list[str] = []
-    in_audio = False
+    in_section = False
 
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("m="):
-            in_audio = stripped.startswith("m=audio ")
-            if in_audio:
+            in_section = stripped.startswith(media_prefix)
+            if in_section:
                 parts = stripped.split()
                 pts = parts[3:]
                 mapped: list[str] = []
                 for pt in pts:
-                    if pt == opus_pt:
+                    if pt == found_pt:
                         mapped.append(target)
                     elif swap_pt is not None and pt == swap_pt:
-                        mapped.append(opus_pt)
+                        mapped.append(found_pt)
                     else:
                         mapped.append(pt)
                 if target in mapped:
                     mapped = [target] + [pt for pt in mapped if pt != target]
                 new_lines.append(" ".join(parts[:3] + mapped))
                 continue
-        elif in_audio:
+        elif in_section:
             pt_match = re.match(r"^(a=(?:rtpmap|fmtp|rtcp-fb):)(\d+)(\s+.*)$", stripped)
             if pt_match:
                 prefix, pt, rest = pt_match.groups()
-                if pt == opus_pt:
+                if pt == found_pt:
                     new_lines.append(f"{prefix}{target}{rest}")
                     continue
                 if swap_pt is not None and pt == swap_pt:
-                    new_lines.append(f"{prefix}{opus_pt}{rest}")
+                    new_lines.append(f"{prefix}{found_pt}{rest}")
                     continue
         new_lines.append(line)
 
     suffix = "\r\n" if "\r\n" in sdp else "\n"
     trailing = suffix if sdp.endswith(("\r\n", "\n")) else ""
     return suffix.join(new_lines) + trailing
+
+
+def _prefer_opus_payload_type(sdp: str, target_pt: int = 111) -> str:
+    """Rewrite SDP so `opus/48000` uses `target_pt` (111 for Telegram SFU)."""
+    return _prefer_media_payload_type(
+        sdp,
+        media_prefix="m=audio ",
+        codec_pattern=r"opus/48000",
+        target_pt=target_pt,
+    )
+
+
+def _prefer_video_payload_type(sdp: str, codec_name: str = "VP8", target_pt: int = 96) -> str:
+    """Rewrite SDP so `codec_name/90000` uses `target_pt` in `m=video`."""
+    return _prefer_media_payload_type(
+        sdp,
+        media_prefix="m=video ",
+        codec_pattern=rf"{re.escape(codec_name)}/90000",
+        target_pt=target_pt,
+    )
 
 
 def sdp_to_telegram_transport(sdp: str) -> dict[str, Any]:
@@ -210,6 +264,57 @@ def sdp_to_telegram_transport(sdp: str) -> dict[str, Any]:
         "fingerprints": fingerprints,
         "candidates": candidates,
     }
+
+
+_CANDIDATE_TYPE_MAP = {
+    "local": "host",
+    "stun": "srflx",
+    "relayed": "relay",
+}
+
+
+def _append_media_codec_lines(
+    sdp_lines: list[str],
+    sec: list[str],
+    media_obj: Any,
+    default_clockrate: int,
+) -> None:
+    """Append rtpmap/fmtp/rtcp-fb/extmap lines from Telegram media JSON or local SDP."""
+    pts = media_obj.get("payload-types") if isinstance(media_obj, dict) else None
+    hdrexts = media_obj.get("rtp-hdrexts") if isinstance(media_obj, dict) else None
+
+    if isinstance(pts, list) and pts:
+        for pt in pts:
+            if not isinstance(pt, dict) or "id" not in pt or "name" not in pt:
+                continue
+            pt_id = pt["id"]
+            name = pt["name"]
+            clockrate = pt.get("clockrate", default_clockrate)
+            channels = pt.get("channels")
+            rtpmap = f"a=rtpmap:{pt_id} {name}/{clockrate}"
+            if channels is not None:
+                rtpmap += f"/{channels}"
+            sdp_lines.append(rtpmap)
+            params = pt.get("parameters")
+            if isinstance(params, dict) and params:
+                fmtp_str = ";".join(f"{k}={v}" for k, v in params.items())
+                sdp_lines.append(f"a=fmtp:{pt_id} {fmtp_str}")
+            fbs = pt.get("rtcp-fbs")
+            if isinstance(fbs, list):
+                for fb in fbs:
+                    if isinstance(fb, dict) and fb.get("type"):
+                        sub = fb.get("subtype")
+                        fb_val = f"{fb['type']} {sub}".strip() if sub else str(fb["type"])
+                        sdp_lines.append(f"a=rtcp-fb:{pt_id} {fb_val}")
+        if isinstance(hdrexts, list):
+            for ext in hdrexts:
+                if isinstance(ext, dict) and "id" in ext and ext.get("uri"):
+                    sdp_lines.append(f"a=extmap:{ext['id']} {ext['uri']}")
+        return
+
+    for line in sec[1:]:
+        if line.startswith(("a=rtpmap:", "a=fmtp:", "a=rtcp-fb:", "a=extmap:")):
+            sdp_lines.append(line)
 
 
 def build_sdp_answer_from_telegram(local_sdp: str, answer_data_json: str) -> str:
@@ -274,8 +379,20 @@ def build_sdp_answer_from_telegram(local_sdp: str, answer_data_json: str) -> str
         "a=msid-semantic:WMS *",
     ]
 
+    audio_media = payload.get("audio")
+    video_media = payload.get("video")
+
     for idx, sec in enumerate(m_sections):
         m_line = sec[0]
+        is_audio = m_line.startswith("m=audio ")
+        is_video = m_line.startswith("m=video ")
+        media_obj = audio_media if is_audio else (video_media if is_video else None)
+        media_pts = media_obj.get("payload-types") if isinstance(media_obj, dict) else None
+        if isinstance(media_pts, list) and media_pts:
+            pt_ids = [str(pt["id"]) for pt in media_pts if isinstance(pt, dict) and "id" in pt]
+            if pt_ids:
+                m_parts = m_line.split()
+                m_line = " ".join(m_parts[:3] + pt_ids)
         sdp_lines.append(m_line)
         sdp_lines.append("c=IN IP4 0.0.0.0")
         sdp_lines.append("a=rtcp:9 IN IP4 0.0.0.0")
@@ -299,9 +416,8 @@ def build_sdp_answer_from_telegram(local_sdp: str, answer_data_json: str) -> str
         sdp_lines.append("a=sendrecv")
         sdp_lines.append("a=rtcp-mux")
 
-        for line in sec[1:]:
-            if line.startswith(("a=rtpmap:", "a=fmtp:", "a=rtcp-fb:", "a=extmap:")):
-                sdp_lines.append(line)
+        default_clock = _RTP_CLOCK_VIDEO if is_video else 48000
+        _append_media_codec_lines(sdp_lines, sec, media_obj, default_clock)
 
         for cand in candidates:
             if not isinstance(cand, dict):
@@ -314,12 +430,18 @@ def build_sdp_answer_from_telegram(local_sdp: str, answer_data_json: str) -> str
             component = str(cand.get("component") or "1")
             protocol = str(cand.get("protocol") or "udp").lower()
             priority = str(cand.get("priority") or "2130706431")
-            ctype = str(cand.get("type") or "host")
+            raw_ctype = str(cand.get("type") or "host").lower()
+            ctype = _CANDIDATE_TYPE_MAP.get(raw_ctype, raw_ctype)
             generation = str(cand.get("generation") or "0")
-            sdp_lines.append(
+            cand_line = (
                 f"a=candidate:{foundation} {component} {protocol} {priority} "
-                f"{ip} {port} typ {ctype} generation {generation}"
+                f"{ip} {port} typ {ctype}"
             )
+            if protocol == "tcp":
+                tcptype = str(cand.get("tcptype") or "passive").lower()
+                cand_line += f" tcptype {tcptype}"
+            cand_line += f" generation {generation}"
+            sdp_lines.append(cand_line)
         sdp_lines.append("a=end-of-candidates")
 
     return "\r\n".join(sdp_lines) + "\r\n"
@@ -340,6 +462,7 @@ class _WebRTCSession:
     audio_bytes_sent: int = 0
     video_bytes_sent: int = 0
     audio_frames_received: int = 0
+    video_frames_received: int = 0
     dropped_audio_frames: int = 0
     dropped_video_frames: int = 0
     incoming_audio: deque[bytes] = field(default_factory=lambda: deque(maxlen=100))
@@ -389,9 +512,15 @@ class AiortcWebRTCTransport:
             "audio_bytes_sent": session.audio_bytes_sent,
             "video_bytes_sent": session.video_bytes_sent,
             "audio_frames_received": session.audio_frames_received,
+            "video_frames_received": session.video_frames_received,
             "dropped_audio_frames": session.dropped_audio_frames,
             "dropped_video_frames": session.dropped_video_frames,
         }
+
+    def has_video_session(self, chat_id: int) -> bool:
+        """Return True if `chat_id` has an active negotiated video track."""
+        session = self._sessions.get(chat_id)
+        return session is not None and session.video_track is not None
 
     def read_incoming_audio(self, chat_id: int) -> bytes | None:
         """Pop the oldest buffered incoming PCM frame for `chat_id`, if any."""
@@ -400,7 +529,12 @@ class AiortcWebRTCTransport:
             return None
         return session.incoming_audio.popleft()
 
-    async def create_offer(self, chat_id: int, audio_config: AudioConfig) -> str:
+    async def create_offer(
+        self,
+        chat_id: int,
+        audio_config: AudioConfig,
+        video_config: VideoConfig | None = None,
+    ) -> str:
         """Create an `RTCPeerConnection` and return Telegram `JoinGroupCall` offer JSON."""
         aiortc, av = _require_webrtc()
 
@@ -415,6 +549,16 @@ class AiortcWebRTCTransport:
             max_queue_size=self._max_audio_frames,
         )
 
+        video_track: Any | None = None
+        if video_config is not None and video_config.enabled:
+            VideoTrackCls = _make_video_track_class(aiortc, av)
+            video_track = VideoTrackCls(
+                width=video_config.width,
+                height=video_config.height,
+                fps=video_config.fps,
+                max_queue_size=self._max_video_frames,
+            )
+
         config = (
             aiortc.RTCConfiguration(iceServers=self._ice_servers)
             if self._ice_servers is not None
@@ -424,8 +568,12 @@ class AiortcWebRTCTransport:
 
         try:
             pc.addTrack(audio_track)
+            if video_track is not None:
+                pc.addTrack(video_track)
             offer = await asyncio.wait_for(pc.createOffer(), timeout=self._timeout)
             offer_sdp = _prefer_opus_payload_type(str(offer.sdp), target_pt=111)
+            if video_track is not None:
+                offer_sdp = _prefer_video_payload_type(offer_sdp, codec_name="VP8", target_pt=96)
             await asyncio.wait_for(
                 pc.setLocalDescription(
                     aiortc.RTCSessionDescription(sdp=offer_sdp, type=offer.type)
@@ -446,7 +594,7 @@ class AiortcWebRTCTransport:
             chat_id=chat_id,
             pc=pc,
             audio_track=audio_track,
-            video_track=None,
+            video_track=video_track,
             local_sdp=local_sdp,
             offer_json=offer_json,
             incoming_audio=deque(maxlen=self._max_audio_frames),
@@ -459,7 +607,7 @@ class AiortcWebRTCTransport:
         pc = session.pc
         chat_id = session.chat_id
 
-        @pc.on("connectionstatechange")
+        @pc.on("connectionstatechange")  # type: ignore[untyped-decorator]
         async def _on_conn_state() -> None:
             state = str(getattr(pc, "connectionState", "unknown"))
             if state == "connected":
@@ -472,9 +620,23 @@ class AiortcWebRTCTransport:
                 if asyncio.iscoroutine(res):
                     await res
 
-        @pc.on("track")
+        @pc.on("track")  # type: ignore[untyped-decorator]
         def _on_track(track: Any) -> None:
-            if getattr(track, "kind", None) != "audio":
+            kind = getattr(track, "kind", None)
+            if kind == "video":
+
+                async def _recv_video() -> None:
+                    while True:
+                        try:
+                            await track.recv()
+                            session.video_frames_received += 1
+                        except Exception:
+                            break
+
+                session.receiver_tasks.append(asyncio.create_task(_recv_video()))
+                return
+
+            if kind != "audio":
                 return
 
             async def _recv_audio() -> None:
@@ -555,7 +717,7 @@ class AiortcWebRTCTransport:
         if session.video_track is None:
             raise TransportError(
                 "Video transmission requires a negotiated video m-line; "
-                "AiortcWebRTCTransport currently negotiates audio-only offers."
+                "join the call with video enabled or pass include_video=True."
             )
         queue: asyncio.Queue[tuple[bytes, int, int]] = session.video_track.queue
         if queue.full():
@@ -645,3 +807,92 @@ def _make_audio_track_class(aiortc: Any, av: Any) -> type[Any]:
             return frame
 
     return _QueuedAudioStreamTrack
+
+
+def _update_yuv_plane(plane: Any, data: bytes, row_bytes: int, rows: int) -> None:
+    """Copy tightly-packed plane bytes into a PyAV VideoPlane, padding stride if needed."""
+    line_size = int(getattr(plane, "line_size", row_bytes))
+    if line_size == row_bytes:
+        plane.update(data)
+        return
+    padded = bytearray(line_size * rows)
+    for row in range(rows):
+        src_start = row * row_bytes
+        dst_start = row * line_size
+        padded[dst_start:dst_start + row_bytes] = data[src_start:src_start + row_bytes]
+    plane.update(bytes(padded))
+
+
+def _make_video_track_class(aiortc: Any, av: Any) -> type[Any]:
+    class _QueuedVideoStreamTrack(aiortc.MediaStreamTrack):  # type: ignore[misc]
+        kind = "video"
+
+        def __init__(
+            self,
+            *,
+            width: int,
+            height: int,
+            fps: int,
+            max_queue_size: int,
+        ) -> None:
+            super().__init__()
+            self._width = width
+            self._height = height
+            self._fps = fps
+            self._frame_interval = 1.0 / fps
+            self._pts_step = _RTP_CLOCK_VIDEO // fps
+            self._pts = 0
+            self._start_time: float | None = None
+            self.queue: asyncio.Queue[tuple[bytes, int, int]] = asyncio.Queue(
+                maxsize=max_queue_size
+            )
+
+        def _black_yuv420p(self) -> tuple[bytes, int, int]:
+            w, h = self._width, self._height
+            y_size = w * h
+            uv_size = y_size // 4
+            return (b"\x10" * y_size) + (b"\x80" * (uv_size * 2)), w, h
+
+        async def recv(self) -> Any:
+            if self.readyState != "live":
+                raise aiortc.MediaStreamError
+
+            loop = asyncio.get_running_loop()
+            if self._start_time is None:
+                self._start_time = loop.time()
+
+            try:
+                yuv_bytes, w, h = await asyncio.wait_for(
+                    self.queue.get(), timeout=self._frame_interval
+                )
+            except asyncio.TimeoutError:
+                yuv_bytes, w, h = self._black_yuv420p()
+
+            y_size = w * h
+            uv_size = y_size // 4
+            expected_size = y_size + (2 * uv_size)
+            if len(yuv_bytes) < expected_size:
+                yuv_bytes = yuv_bytes + b"\x80" * (expected_size - len(yuv_bytes))
+
+            frame = av.VideoFrame(width=w, height=h, format="yuv420p")
+            _update_yuv_plane(frame.planes[0], yuv_bytes[:y_size], w, h)
+            _update_yuv_plane(
+                frame.planes[1], yuv_bytes[y_size:y_size + uv_size], w // 2, h // 2
+            )
+            _update_yuv_plane(
+                frame.planes[2],
+                yuv_bytes[y_size + uv_size:expected_size],
+                w // 2,
+                h // 2,
+            )
+            frame.pts = self._pts
+            frame.time_base = Fraction(1, _RTP_CLOCK_VIDEO)
+            self._pts += self._pts_step
+
+            target_time = self._start_time + (self._pts / _RTP_CLOCK_VIDEO)
+            delay = target_time - loop.time()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            return frame
+
+    return _QueuedVideoStreamTrack

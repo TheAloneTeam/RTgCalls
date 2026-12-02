@@ -88,6 +88,12 @@ class TelegramAdapter(ABC):
     ) -> None:
         """Mute or unmute the local participant in the group call."""
 
+    async def set_self_video_stopped(
+        self, chat_id: int, call: GroupCallInfo, *, video_stopped: bool
+    ) -> None:
+        """Toggle the local participant's video_stopped flag in the group call."""
+        return None
+
     def set_participant_callback(self, callback: ParticipantCallback | None) -> None:
         """Register an optional callback for participant updates."""
         self._participant_callback = callback

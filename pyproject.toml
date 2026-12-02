@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rtgcalls"
-version = "0.1.5"
+version = "0.1.6"
 description = "Asynchronous Telegram group voice chat and media streaming library with an optional C++17 RTgCore engine."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -87,7 +87,7 @@ warn_unused_configs = true
 exclude = ["build/", "dist/", "native/"]
 
 [[tool.mypy.overrides]]
-module = ["pyrogram.*", "telethon.*", "rtgcalls._rtgcore"]
+module = ["pyrogram.*", "telethon.*", "rtgcalls._rtgcore", "aiortc", "aiortc.*", "av", "av.*"]
 ignore_missing_imports = true
 
 [tool.ruff]

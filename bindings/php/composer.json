@@ -1,6 +1,6 @@
 {
   "name": "thealoneteam/rtgcalls",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "PHP FFI bindings for RTgCalls / RTgCore",
   "license": "MIT",
   "require": {

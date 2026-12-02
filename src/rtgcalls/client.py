@@ -61,6 +61,8 @@ class _CallSession:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     call_info: GroupCallInfo | None = None
     reconnect_attempts: int = 0
+    has_video: bool = False
+    video_stopped: bool = True
 
 
 def _validate_chat_id(chat_id: Any) -> int:
@@ -256,6 +258,18 @@ class RTgCalls:
             self._started = False
             logger.info("RTgCalls stopped")
 
+    async def _create_transport_offer(
+        self, chat_id: int, video_config: VideoConfig | None
+    ) -> str:
+        if video_config is not None and video_config.enabled:
+            try:
+                return await self._transport.create_offer(
+                    chat_id, self._config.audio, video_config=video_config
+                )
+            except TypeError:
+                return await self._transport.create_offer(chat_id, self._config.audio)
+        return await self._transport.create_offer(chat_id, self._config.audio)
+
     async def join_group_call(
         self,
         chat_id: int,
@@ -263,6 +277,7 @@ class RTgCalls:
         join_as: int | str | None = None,
         muted: bool = False,
         video_stopped: bool = True,
+        video_config: VideoConfig | None = None,
         create_if_missing: bool = True,
         title: str | None = None,
     ) -> GroupCallInfo:
@@ -286,11 +301,16 @@ class RTgCalls:
             on_stream_error=self._handle_stream_error,
             on_video_state=self._handle_video_state,
         )
+        effective_video = (
+            video_config if video_config is not None else (self._config.video if not video_stopped else None)
+        )
         session = _CallSession(
             chat_id=cid,
             state_machine=sm,
             queue=MediaQueue(max_size=self._config.queue_max_size),
             controller=controller,
+            has_video=effective_video is not None and effective_video.enabled,
+            video_stopped=video_stopped,
         )
         self._sessions[cid] = session
 
@@ -308,7 +328,7 @@ class RTgCalls:
                 )
                 await self._events.emit(EventType.CALL_STARTED, self, cid)
 
-            offer_json = await self._transport.create_offer(cid, self._config.audio)
+            offer_json = await self._create_transport_offer(cid, effective_video)
             answer_json = await asyncio.wait_for(
                 self._adapter.join_group_call(
                     cid,
@@ -390,12 +410,14 @@ class RTgCalls:
         if seek_seconds < 0:
             raise InvalidArgumentError(f"seek_seconds must be >= 0, got {seek_seconds}.")
 
+        effective_video_cfg = (video_config or self._config.video) if include_video else None
         if cid not in self._sessions and auto_join:
             await self.join_group_call(
                 cid,
                 join_as=join_as,
                 muted=muted,
                 video_stopped=not include_video,
+                video_config=effective_video_cfg,
                 create_if_missing=create_if_missing,
             )
 
@@ -406,10 +428,33 @@ class RTgCalls:
                     f"Cannot start playback while call is in state {session.state_machine.state.value!r}.",
                     current_state=session.state_machine.state.value,
                 )
+            if include_video and not session.has_video and session.call_info is not None:
+                await session.controller.stop()
+                offer_json = await self._create_transport_offer(cid, effective_video_cfg)
+                answer_json = await asyncio.wait_for(
+                    self._adapter.join_group_call(
+                        cid,
+                        session.call_info,
+                        offer_json,
+                        join_as=join_as,
+                        muted=muted,
+                        video_stopped=False,
+                    ),
+                    timeout=self._config.operation_timeout_seconds,
+                )
+                await self._transport.set_answer(cid, answer_json)
+                session.has_video = True
+                session.video_stopped = False
+            elif session.call_info is not None and session.video_stopped == include_video:
+                await self._adapter.set_self_video_stopped(
+                    cid, session.call_info, video_stopped=not include_video
+                )
+                session.video_stopped = not include_video
+
             track = MediaTrack(
                 source=validated_source,
                 audio_config=audio_config or self._config.audio,
-                video_config=(video_config or self._config.video) if include_video else None,
+                video_config=effective_video_cfg,
                 volume=vol,
                 speed=speed,
                 seek_seconds=seek_seconds,
@@ -491,6 +536,12 @@ class RTgCalls:
         session = self._require_session(cid)
         async with session.lock:
             await session.controller.stop()
+            if session.call_info is not None and not session.video_stopped:
+                with contextlib.suppress(Exception):
+                    await self._adapter.set_self_video_stopped(
+                        cid, session.call_info, video_stopped=True
+                    )
+                session.video_stopped = True
             if session.state_machine.state in {CallState.PLAYING, CallState.PAUSED}:
                 session.state_machine.transition(CallState.JOINED, reason="stop_playback")
 

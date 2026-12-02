@@ -105,6 +105,12 @@ class MockTelegramAdapter(TelegramAdapter):
         if chat_id in self._joined:
             self._joined[chat_id]["muted"] = muted
 
+    async def set_self_video_stopped(
+        self, chat_id: int, call: GroupCallInfo, *, video_stopped: bool
+    ) -> None:
+        if chat_id in self._joined:
+            self._joined[chat_id]["video_stopped"] = video_stopped
+
     async def emit_mock_participant_update(self, info: ParticipantInfo) -> None:
         """Helper for tests to simulate a Telegram participant update."""
         if self._participant_callback is not None:

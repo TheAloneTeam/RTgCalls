@@ -28,21 +28,38 @@ class LoopbackTransport:
     def sessions(self) -> dict[int, TransportSession]:
         return dict(self._sessions)
 
-    async def create_offer(self, chat_id: int, audio_config: AudioConfig) -> str:
+    async def create_offer(
+        self,
+        chat_id: int,
+        audio_config: AudioConfig,
+        video_config: VideoConfig | None = None,
+    ) -> str:
         ufrag = secrets.token_hex(4)
         pwd = secrets.token_hex(16)
         fingerprint = ":".join(secrets.token_hex(1).upper() for _ in range(32))
-        offer = {
+        video_ssrc = secrets.randbelow(2**31 - 1) + 1
+        offer: dict[str, object] = {
             "ufrag": ufrag,
             "pwd": pwd,
             "fingerprints": [{"hash": "sha-256", "setup": "actpass", "fingerprint": fingerprint}],
             "ssrc": secrets.randbelow(2**31 - 1) + 1,
+            "ssrc-groups": (
+                [{"semantics": "SIM", "sources": [video_ssrc]}]
+                if video_config is not None and video_config.enabled
+                else []
+            ),
             "audio": {
                 "codec": audio_config.codec,
                 "sample_rate": audio_config.sample_rate,
                 "channels": audio_config.channels,
             },
         }
+        if video_config is not None and video_config.enabled:
+            offer["video"] = {
+                "width": video_config.width,
+                "height": video_config.height,
+                "fps": video_config.fps,
+            }
         payload = json.dumps(offer)
         self._sessions[chat_id] = TransportSession(chat_id=chat_id, local_sdp=payload)
         return payload
@@ -97,7 +114,12 @@ class ExternalWebRTCTransport:
     connection raises `TransportError` explicitly instead of faking success.
     """
 
-    async def create_offer(self, chat_id: int, audio_config: AudioConfig) -> str:
+    async def create_offer(
+        self,
+        chat_id: int,
+        audio_config: AudioConfig,
+        video_config: VideoConfig | None = None,
+    ) -> str:
         raise TransportError(
             "ExternalWebRTCTransport requires a DTLS-SRTP/WebRTC backend (e.g., aiortc or "
             "libwebrtc/tgcalls) to generate ICE/DTLS credentials for live Telegram SFU calls. "

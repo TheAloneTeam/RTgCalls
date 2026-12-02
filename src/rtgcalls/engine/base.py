@@ -45,7 +45,12 @@ class MediaEngineProtocol(Protocol):
 class MediaTransportProtocol(Protocol):
     """Interface for sending/receiving real-time audio and video frames."""
 
-    async def create_offer(self, chat_id: int, audio_config: AudioConfig) -> str:
+    async def create_offer(
+        self,
+        chat_id: int,
+        audio_config: AudioConfig,
+        video_config: VideoConfig | None = None,
+    ) -> str:
         """Generate local WebRTC/SDP offer JSON string for Telegram JoinGroupCall."""
         ...
 

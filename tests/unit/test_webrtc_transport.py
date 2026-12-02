@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import unittest
 from typing import Any
 from unittest.mock import patch
@@ -22,29 +23,34 @@ from rtgcalls.engine import (
     extract_telegram_offer_params,
     sdp_to_telegram_transport,
 )
+from rtgcalls.utils.logging import configure_logging
 
-SAMPLE_LOCAL_SDP = "\r\n".join(
-    [
-        "v=0",
-        "o=- 4005211222 4005211222 IN IP4 0.0.0.0",
-        "s=-",
-        "t=0 0",
-        "a=group:BUNDLE 0",
-        "m=audio 9 UDP/TLS/RTP/SAVPF 96",
-        "c=IN IP4 0.0.0.0",
-        "a=sendrecv",
-        "a=mid:0",
-        "a=rtcp-mux",
-        "a=ssrc:1424684514 cname:test-cname",
-        "a=rtpmap:96 opus/48000/2",
-        "a=ice-ufrag:7KG8",
-        "a=ice-pwd:GFAO8mrmVNtH1VHkgIjHFj",
+
+def _sdp(*lines: str) -> str:
+    return "\r\n".join(lines) + "\r\n"
+
+
+SAMPLE_LOCAL_SDP = _sdp(
+    "v=0",
+    "o=- 4005211222 4005211222 IN IP4 0.0.0.0",
+    "s=-",
+    "t=0 0",
+    "a=group:BUNDLE 0",
+    "m=audio 9 UDP/TLS/RTP/SAVPF 96",
+    "c=IN IP4 0.0.0.0",
+    "a=sendrecv",
+    "a=mid:0",
+    "a=rtcp-mux",
+    "a=ssrc:1424684514 cname:test-cname",
+    "a=rtpmap:96 opus/48000/2",
+    "a=ice-ufrag:7KG8",
+    "a=ice-pwd:GFAO8mrmVNtH1VHkgIjHFj",
+    (
         "a=fingerprint:sha-256 "
         "BC:F7:30:7D:17:6F:3B:E8:28:75:08:79:5A:D0:A0:F9:"
-        "BB:54:F2:36:05:BC:38:C3:52:19:E9:AC:C9:0E:28:D4",
-        "a=setup:actpass",
-        "",
-    ]
+        "BB:54:F2:36:05:BC:38:C3:52:19:E9:AC:C9:0E:28:D4"
+    ),
+    "a=setup:actpass",
 )
 
 
@@ -175,16 +181,13 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
     def test_prefer_opus_payload_type_rewrites_to_111(self) -> None:
         from rtgcalls.engine.webrtc_transport import _prefer_opus_payload_type
 
-        sdp = "\r\n".join(
-            [
-                "v=0",
-                "m=audio 9 UDP/TLS/RTP/SAVPF 96 97 0 8",
-                "a=rtpmap:96 opus/48000/2",
-                "a=fmtp:96 minptime=10;useinbandfec=1",
-                "a=rtcp-fb:96 transport-cc",
-                "a=rtpmap:97 red/48000/2",
-                "",
-            ]
+        sdp = _sdp(
+            "v=0",
+            "m=audio 9 UDP/TLS/RTP/SAVPF 96 97 0 8",
+            "a=rtpmap:96 opus/48000/2",
+            "a=fmtp:96 minptime=10;useinbandfec=1",
+            "a=rtcp-fb:96 transport-cc",
+            "a=rtpmap:97 red/48000/2",
         )
         rewritten = _prefer_opus_payload_type(sdp, target_pt=111)
         self.assertIn("m=audio 9 UDP/TLS/RTP/SAVPF 111 97 0 8", rewritten)
@@ -198,10 +201,61 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
         params = extract_telegram_offer_params(sdp)
         self.assertEqual(params["ssrc"], 3000000000 - 0x100000000)
 
-    def test_configure_logging_respects_existing_level(self) -> None:
-        import logging
-        from rtgcalls.utils.logging import configure_logging
+    def test_build_sdp_answer_parses_telegram_audio_payload_types(self) -> None:
+        telegram_answer = {
+            "transport": {
+                "ufrag": "remUfrag",
+                "pwd": "remPwd1234567890123456",
+                "fingerprints": [
+                    {
+                        "hash": "sha-256",
+                        "setup": "passive",
+                        "fingerprint": (
+                            "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:"
+                            "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+                        ),
+                    }
+                ],
+                "candidates": [
+                    {
+                        "generation": "0",
+                        "component": "1",
+                        "protocol": "udp",
+                        "port": "32000",
+                        "ip": "91.108.9.33",
+                        "foundation": "1",
+                        "id": "1",
+                        "priority": "2130706431",
+                        "type": "local",
+                        "network": "0",
+                    }
+                ],
+            },
+            "audio": {
+                "payload-types": [
+                    {
+                        "id": 111,
+                        "name": "opus",
+                        "clockrate": 48000,
+                        "channels": 2,
+                        "parameters": {"minptime": "10", "useinbandfec": "1"},
+                        "rtcp-fbs": [{"type": "transport-cc"}],
+                    }
+                ],
+                "rtp-hdrexts": [
+                    {"id": 1, "uri": "urn:ietf:params:rtp-hdrext:ssrc-audio-level"}
+                ],
+            },
+        }
+        sdp = build_sdp_answer_from_telegram(SAMPLE_LOCAL_SDP, json.dumps(telegram_answer))
+        self.assertIn("m=audio 9 UDP/TLS/RTP/SAVPF 111", sdp)
+        self.assertIn("a=rtpmap:111 opus/48000/2", sdp)
+        self.assertIn("a=fmtp:111 minptime=10;useinbandfec=1", sdp)
+        self.assertIn("a=rtcp-fb:111 transport-cc", sdp)
+        self.assertIn("a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level", sdp)
+        self.assertIn("typ host", sdp)
 
+    def test_configure_logging_respects_existing_level(self) -> None:
         rtg_logger = logging.getLogger("rtgcalls")
         old_level = rtg_logger.level
         try:
@@ -210,6 +264,167 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(rtg_logger.level, logging.ERROR)
         finally:
             rtg_logger.setLevel(old_level)
+
+    def test_extract_telegram_offer_params_with_video_ssrc_groups(self) -> None:
+        sdp = _sdp(
+            SAMPLE_LOCAL_SDP.strip(),
+            "m=video 9 UDP/TLS/RTP/SAVPF 96 97",
+            "c=IN IP4 0.0.0.0",
+            "a=mid:1",
+            "a=rtpmap:96 VP8/90000",
+            "a=ssrc:3000000001 cname:video-cname",
+            "a=ssrc:3000000002 cname:video-rtx",
+            "a=ssrc-group:FID 3000000001 3000000002",
+        )
+        params = extract_telegram_offer_params(sdp)
+        self.assertEqual(params["ssrc"], 1424684514)
+        self.assertEqual(
+            params["ssrc-groups"],
+            [
+                {"semantics": "SIM", "sources": [3000000001 - 0x100000000]},
+                {
+                    "semantics": "FID",
+                    "sources": [3000000001 - 0x100000000, 3000000002 - 0x100000000],
+                },
+            ],
+        )
+
+    def test_prefer_video_payload_type_rewrites_to_96(self) -> None:
+        from rtgcalls.engine.webrtc_transport import _prefer_video_payload_type
+
+        sdp = _sdp(
+            "v=0",
+            "m=video 9 UDP/TLS/RTP/SAVPF 97 98",
+            "a=rtpmap:97 VP8/90000",
+            "a=rtcp-fb:97 nack",
+            "a=rtpmap:98 H264/90000",
+        )
+        rewritten = _prefer_video_payload_type(sdp, codec_name="VP8", target_pt=96)
+        self.assertIn("m=video 9 UDP/TLS/RTP/SAVPF 96 98", rewritten)
+        self.assertIn("a=rtpmap:96 VP8/90000", rewritten)
+        self.assertIn("a=rtcp-fb:96 nack", rewritten)
+
+    def test_build_sdp_answer_parses_video_payload_types_and_tcp_candidate(self) -> None:
+        local_av_sdp = _sdp(
+            SAMPLE_LOCAL_SDP.strip(),
+            "m=video 9 UDP/TLS/RTP/SAVPF 96",
+            "c=IN IP4 0.0.0.0",
+            "a=mid:1",
+            "a=rtpmap:96 VP8/90000",
+        )
+        telegram_answer = {
+            "transport": {
+                "ufrag": "remUfrag",
+                "pwd": "remPwd1234567890123456",
+                "fingerprints": [
+                    {
+                        "hash": "sha-256",
+                        "setup": "passive",
+                        "fingerprint": (
+                            "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:"
+                            "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+                        ),
+                    }
+                ],
+                "candidates": [
+                    {
+                        "generation": "0",
+                        "component": "1",
+                        "protocol": "tcp",
+                        "port": "32000",
+                        "ip": "91.108.9.33",
+                        "foundation": "1",
+                        "priority": "2130706431",
+                        "type": "local",
+                        "tcptype": "passive",
+                    }
+                ],
+            },
+            "audio": {
+                "payload-types": [
+                    {"id": 111, "name": "opus", "clockrate": 48000, "channels": 2}
+                ]
+            },
+            "video": {
+                "payload-types": [
+                    {
+                        "id": 96,
+                        "name": "VP8",
+                        "clockrate": 90000,
+                        "rtcp-fbs": [{"type": "nack", "subtype": "pli"}],
+                    }
+                ],
+                "rtp-hdrexts": [
+                    {"id": 2, "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time"}
+                ],
+            },
+        }
+        sdp = build_sdp_answer_from_telegram(local_av_sdp, json.dumps(telegram_answer))
+        self.assertIn("m=video 9 UDP/TLS/RTP/SAVPF 96", sdp)
+        self.assertIn("a=rtpmap:96 VP8/90000", sdp)
+        self.assertIn("a=rtcp-fb:96 nack pli", sdp)
+        self.assertIn(
+            "a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time", sdp
+        )
+        self.assertIn("typ host tcptype passive generation 0", sdp)
+
+    async def test_send_video_frame_queues_when_video_track_attached(self) -> None:
+        from types import SimpleNamespace
+        from rtgcalls.engine.webrtc_transport import _WebRTCSession
+
+        transport = AiortcWebRTCTransport(max_video_frames=4)
+        session = _WebRTCSession(
+            chat_id=-100456,
+            pc=SimpleNamespace(connectionState="connected"),
+            audio_track=SimpleNamespace(queue=asyncio.Queue(maxsize=10)),
+            video_track=SimpleNamespace(queue=asyncio.Queue(maxsize=4)),
+            local_sdp="v=0",
+            offer_json="{}",
+            connected=True,
+        )
+        transport._sessions[-100456] = session
+        self.assertTrue(transport.has_video_session(-100456))
+
+        cfg = VideoConfig(width=640, height=360, fps=30)
+        yuv = b"\x10" * cfg.frame_size_bytes
+        await transport.send_video_frame(-100456, yuv, cfg)
+        stats = transport.get_session_stats(-100456)
+        self.assertEqual(stats["video_frames_sent"], 1)
+        self.assertEqual(stats["video_bytes_sent"], len(yuv))
+
+    async def test_client_audio_then_video_upgrade_negotiates_video_and_toggles_flag(self) -> None:
+        from unittest.mock import AsyncMock
+        from rtgcalls import RTgCalls
+        from rtgcalls.adapters import MockTelegramAdapter
+        from rtgcalls.engine import LoopbackTransport
+
+        adapter = MockTelegramAdapter()
+        transport = LoopbackTransport()
+        app = RTgCalls(adapter, transport=transport)
+        await app.start()
+        try:
+            await app.join_group_call(-100999, video_stopped=True)
+            self.assertTrue(adapter.joined_calls[-100999]["video_stopped"])
+            offer_audio = json.loads(transport.sessions[-100999].local_sdp)
+            self.assertEqual(offer_audio["ssrc-groups"], [])
+
+            with (
+                patch("rtgcalls.client.validate_source", return_value="https://example.com/sample.mp4"),
+                patch(
+                    "rtgcalls.stream.CallStreamController.start_track",
+                    new_callable=AsyncMock,
+                ),
+            ):
+                await app.play(-100999, "https://example.com/sample.mp4", include_video=True)
+            self.assertFalse(adapter.joined_calls[-100999]["video_stopped"])
+            offer_video = json.loads(transport.sessions[-100999].local_sdp)
+            self.assertEqual(len(offer_video["ssrc-groups"]), 1)
+            self.assertEqual(offer_video["ssrc-groups"][0]["semantics"], "SIM")
+
+            await app.stop_playback(-100999)
+            self.assertTrue(adapter.joined_calls[-100999]["video_stopped"])
+        finally:
+            await app.stop()
 
 
 if __name__ == "__main__":

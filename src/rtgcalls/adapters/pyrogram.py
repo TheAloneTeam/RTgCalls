@@ -211,3 +211,16 @@ class PyrogramAdapter(TelegramAdapter):
                 muted=muted,
             )
         )
+
+    async def set_self_video_stopped(
+        self, chat_id: int, call: GroupCallInfo, *, video_stopped: bool
+    ) -> None:
+        from pyrogram.raw import functions, types
+
+        await self._client.invoke(
+            functions.phone.EditGroupCallParticipant(
+                call=types.InputGroupCall(id=call.call_id, access_hash=call.access_hash),
+                participant=types.InputPeerSelf(),
+                video_stopped=video_stopped,
+            )
+        )
