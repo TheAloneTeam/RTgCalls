@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import unittest
+from typing import Any
 from unittest.mock import patch
 
 from rtgcalls import (
@@ -124,6 +126,43 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
     def test_capabilities_reports_webrtc_availability(self) -> None:
         caps = get_capabilities()
         self.assertEqual(caps.live_webrtc_transport_bundled, is_webrtc_available())
+
+    async def test_connecting_state_does_not_drop_ready_session(self) -> None:
+        from types import SimpleNamespace
+        from rtgcalls.engine.webrtc_transport import _WebRTCSession
+
+        handlers: dict[str, Any] = {}
+
+        class FakePC:
+            connectionState = "connecting"
+
+            def on(self, event: str) -> Any:
+                def _wrap(fn: Any) -> Any:
+                    handlers[event] = fn
+                    return fn
+                return _wrap
+
+        transport = AiortcWebRTCTransport()
+        session = _WebRTCSession(
+            chat_id=-100123,
+            pc=FakePC(),
+            audio_track=SimpleNamespace(queue=asyncio.Queue(maxsize=10)),
+            video_track=None,
+            local_sdp="v=0",
+            offer_json="{}",
+            connected=True,
+        )
+        transport._install_pc_callbacks(session, SimpleNamespace())
+        transport._sessions[-100123] = session
+
+        await handlers["connectionstatechange"]()
+        self.assertTrue(session.connected)
+        await transport.send_audio_frame(-100123, b"\x00" * 3840, AudioConfig())
+        self.assertEqual(session.audio_frames_sent, 1)
+
+        session.pc.connectionState = "failed"
+        await handlers["connectionstatechange"]()
+        self.assertFalse(session.connected)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 name = "RTgCalls"
 uuid = "7c8e9b2a-4d3f-4a1b-9c2e-8f1d2e3a4b5c"
-version = "0.1.1"
+version = "0.1.2"
 
 [compat]
 julia = "1.9"

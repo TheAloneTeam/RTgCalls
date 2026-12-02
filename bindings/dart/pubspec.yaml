@@ -1,5 +1,5 @@
 name: rtgcalls
-version: 0.1.1
+version: 0.1.2
 description: Dart FFI bindings for RTgCalls / RTgCore
 environment:
   sdk: ">=3.0.0 <4.0.0"

@@ -389,7 +389,10 @@ class AiortcWebRTCTransport:
         @pc.on("connectionstatechange")
         async def _on_conn_state() -> None:
             state = str(getattr(pc, "connectionState", "unknown"))
-            session.connected = state == "connected"
+            if state == "connected":
+                session.connected = True
+            elif state in {"failed", "closed", "disconnected"}:
+                session.connected = False
             logger.debug("WebRTC connectionState for chat_id=%s -> %s", chat_id, state)
             if self._on_connection_state_change is not None:
                 res = self._on_connection_state_change(chat_id, state)
