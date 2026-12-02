@@ -6,7 +6,7 @@
   "types": "index.d.ts",
   "license": "MIT",
   "scripts": {
-    "build": "g++ -std=c++17 -O3 -shared -fPIC -I/usr/include/node -I../../native/include src/rtgcore_napi.cpp ../../native/src/ring_buffer.cpp ../../native/src/audio_processor.cpp ../../native/src/video_buffer.cpp ../../native/src/c_api.cpp -o build/rtgcore.node",
+    "build": "g++ -std=c++17 -O3 -shared -fPIC -I\"$(node -e \"console.log(require('path').resolve(process.execPath, '../../include/node'))\")\" -I/usr/include/node -I../../native/include src/rtgcore_napi.cpp ../../native/src/ring_buffer.cpp ../../native/src/audio_processor.cpp ../../native/src/video_buffer.cpp ../../native/src/c_api.cpp -o build/rtgcore.node",
     "test": "node test.mjs"
   },
   "engines": {

@@ -177,10 +177,11 @@ def sync_all(root: Path, *, write: bool) -> tuple[SemVer, list[SyncResult]]:
     )
 
     # 4. CMakeLists.txt (root and native - CMake project VERSION uses numeric X.Y.Z)
+    cmake_lang_re = r"(\s+LANGUAGES\s+(?:C\s+)?CXX)"
     results.append(
         _sync_regex_target(
             root / "CMakeLists.txt",
-            re.compile(r"(project\(\s*RTgCallsRoot\s+VERSION\s+)([0-9]+\.[0-9]+\.[0-9]+)(\s+LANGUAGES)"),
+            re.compile(r"(project\(\s*RTgCallsRoot\s+VERSION\s+)([0-9]+\.[0-9]+\.[0-9]+)" + cmake_lang_re),
             rf"\g<1>{ver.core}\g<3>",
             label="CMakeLists.txt RTgCallsRoot VERSION",
             target_value=ver.core,
@@ -190,7 +191,7 @@ def sync_all(root: Path, *, write: bool) -> tuple[SemVer, list[SyncResult]]:
     results.append(
         _sync_regex_target(
             root / "native" / "CMakeLists.txt",
-            re.compile(r"(project\(\s*RTgCore\s+VERSION\s+)([0-9]+\.[0-9]+\.[0-9]+)(\s+LANGUAGES)"),
+            re.compile(r"(project\(\s*RTgCore\s+VERSION\s+)([0-9]+\.[0-9]+\.[0-9]+)" + cmake_lang_re),
             rf"\g<1>{ver.core}\g<3>",
             label="native/CMakeLists.txt RTgCore VERSION",
             target_value=ver.core,

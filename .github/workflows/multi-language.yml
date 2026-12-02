@@ -71,15 +71,15 @@ jobs:
           javac -d bindings/java/out bindings/java/src/main/java/io/github/thealoneteam/rtgcalls/RTgCore.java
           g++ -std=c++17 -O3 -shared -fPIC \
             -I"${JAVA_HOME}/include" -I"${JAVA_HOME}/include/linux" -Inative/include \
-            bindings/java/native/rtgcore_jni.cpp -Lnative/build -lrtgcore -Wl,-rpath,'$ORIGIN/../../../native/build' \
+            bindings/java/native/rtgcore_jni.cpp -Lnative/build -lrtgcore -Wl,-rpath,'$ORIGIN' \
             -o native/build/librtgcore_jni.so
-          java -Djava.library.path=native/build -cp bindings/java/out io.github.thealoneteam.rtgcalls.RTgCore
+          LD_LIBRARY_PATH="$PWD/native/build" java -Djava.library.path=native/build -cp bindings/java/out io.github.thealoneteam.rtgcalls.RTgCore
 
       - name: Install Kotlin & test Kotlin JNI binding
         run: |
           sudo apt-get update && sudo apt-get install -y kotlin
           kotlinc bindings/kotlin/RTgCoreTest.kt -cp bindings/java/out -include-runtime -d bindings/java/out/kotlin-test.jar
-          java -Djava.library.path=native/build -cp bindings/java/out:bindings/java/out/kotlin-test.jar io.github.thealoneteam.rtgcalls.RTgCoreTestKt
+          LD_LIBRARY_PATH="$PWD/native/build" java -Djava.library.path=native/build -cp bindings/java/out:bindings/java/out/kotlin-test.jar io.github.thealoneteam.rtgcalls.RTgCoreTestKt
 
       - name: Setup .NET & test C# P/Invoke binding
         uses: actions/setup-dotnet@v4

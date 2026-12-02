@@ -1,6 +1,6 @@
 # Language & Platform Support Matrix
 
-RTgCalls is built around a shared C++17 native engine (**RTgCore**) and a stable C ABI ([`native/include/rtgcore/c_api.h`](../native/include/rtgcore/c_api.h), `RTGCORE_ABI_VERSION == 1`), with an optional pure-Python fallback.
+RTgCalls is built around a shared C++17 native engine (**RTgCore**) and a stable C ABI ([`native/include/rtgcore/c_api.h`](https://github.com/TheAloneTeam/RTgCalls/blob/main/native/include/rtgcore/c_api.h), `RTGCORE_ABI_VERSION == 1`), with an optional pure-Python fallback.
 
 ## Support Classifications
 
