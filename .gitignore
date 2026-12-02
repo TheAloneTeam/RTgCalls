@@ -1,0 +1,41 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions / build artifacts
+*.so
+*.pyd
+*.dll
+*.dylib
+*.o
+*.a
+build/
+dist/
+*.egg-info/
+.eggs/
+native/build/
+cmake-build-*/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Testing / linting / typing
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Sessions & secrets (never commit)
+*.session
+*.session-journal
+.env
+.env.*
+
+# Archives & OS files
+*.zip
+.DS_Store
+Thumbs.db

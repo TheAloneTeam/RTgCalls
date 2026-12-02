@@ -1,0 +1,25 @@
+name: Windows Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build and run C++ RTgCore tests
+        run: |
+          cmake -S native -B native/build
+          cmake --build native/build --config Release
+          ctest --test-dir native/build -C Release --output-on-failure
+      - name: Build Python wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build

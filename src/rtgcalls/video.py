@@ -1,0 +1,218 @@
+"""Bounded FFmpeg video decoding pipeline for RTgCalls."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+import contextlib
+import logging
+
+from rtgcalls.config import BufferConfig, VideoConfig
+from rtgcalls.exceptions import (
+    FFmpegNotFoundError,
+    InvalidArgumentError,
+    StreamError,
+)
+from rtgcalls.utils.media_probe import is_remote_source, validate_source
+
+logger = logging.getLogger("rtgcalls.video")
+
+
+class VideoStream:
+    """Streams decoded raw YUV420p video frames from FFmpeg through a bounded queue."""
+
+    def __init__(
+        self,
+        source: str,
+        video_config: VideoConfig,
+        buffer_config: BufferConfig,
+        *,
+        ffmpeg_path: str = "ffmpeg",
+    ) -> None:
+        self.source = validate_source(source)
+        self.video_config = video_config
+        self.buffer_config = buffer_config
+        self.ffmpeg_path = ffmpeg_path
+
+        self._queue: asyncio.Queue[bytes | Exception | None] = asyncio.Queue(
+            maxsize=buffer_config.max_video_frames
+        )
+        self._process: asyncio.subprocess.Process | None = None
+        self._reader_task: asyncio.Task[None] | None = None
+        self._stderr_task: asyncio.Task[None] | None = None
+        self._stderr_lines: deque[str] = deque(maxlen=25)
+        self._running = False
+        self._stopping = False
+        self._paused_event = asyncio.Event()
+        self._paused_event.set()
+        self._frames_read = 0
+        self._speed = 1.0
+
+    @property
+    def is_running(self) -> bool:
+        return self._running
+
+    @property
+    def frames_read(self) -> int:
+        return self._frames_read
+
+    def _build_command(self, *, seek_seconds: float, speed: float) -> list[str]:
+        w = self.video_config.width
+        h = self.video_config.height
+        fps = self.video_config.fps
+
+        vf_parts = [
+            f"scale={w}:{h}:force_original_aspect_ratio=decrease",
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+            f"fps={fps}",
+        ]
+        if abs(speed - 1.0) > 1e-4:
+            vf_parts.append(f"setpts=PTS/{speed:.4f}")
+
+        cmd = [self.ffmpeg_path, "-hide_banner", "-loglevel", "error"]
+        if is_remote_source(self.source) and self.source.startswith(("http://", "https://")):
+            cmd.extend(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"])
+        if seek_seconds > 0:
+            cmd.extend(["-ss", f"{seek_seconds:.3f}"])
+        cmd.extend(
+            [
+                "-i",
+                self.source,
+                "-an",
+                "-vf",
+                ",".join(vf_parts),
+                "-pix_fmt",
+                self.video_config.pixel_format,
+                "-f",
+                "rawvideo",
+                "pipe:1",
+            ]
+        )
+        return cmd
+
+    async def start(self, *, seek_seconds: float = 0.0, speed: float = 1.0) -> None:
+        if seek_seconds < 0:
+            raise InvalidArgumentError(f"seek_seconds must be >= 0, got {seek_seconds}.")
+        if not 0.25 <= speed <= 4.0:
+            raise InvalidArgumentError(f"speed must be between 0.25 and 4.0, got {speed}.")
+        if self._running:
+            await self.stop()
+
+        self._speed = speed
+        self._frames_read = 0
+        self._stopping = False
+        self._stderr_lines.clear()
+        self._paused_event.set()
+        self._drain_queue()
+
+        cmd = self._build_command(seek_seconds=seek_seconds, speed=speed)
+        try:
+            self._process = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError as exc:
+            raise FFmpegNotFoundError(
+                f"FFmpeg binary {self.ffmpeg_path!r} not found. Install FFmpeg to stream video."
+            ) from exc
+
+        self._running = True
+        self._stderr_task = asyncio.create_task(self._read_stderr(), name="rtgcalls-video-stderr")
+        self._reader_task = asyncio.create_task(self._read_loop(), name="rtgcalls-video-reader")
+
+    async def pause(self) -> None:
+        self._paused_event.clear()
+
+    async def resume(self) -> None:
+        self._paused_event.set()
+
+    async def read_frame(self) -> bytes | None:
+        """Read one raw YUV420p frame. Returns None on EOF."""
+        item = await asyncio.wait_for(
+            self._queue.get(),
+            timeout=self.buffer_config.read_timeout_seconds,
+        )
+        if item is None:
+            return None
+        if isinstance(item, Exception):
+            raise item
+        self._frames_read += 1
+        return item
+
+    async def stop(self) -> None:
+        self._stopping = True
+        self._running = False
+        self._paused_event.set()
+
+        if self._process is not None and self._process.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                self._process.terminate()
+            try:
+                await asyncio.wait_for(self._process.wait(), timeout=2.0)
+            except asyncio.TimeoutError:
+                with contextlib.suppress(ProcessLookupError):
+                    self._process.kill()
+                with contextlib.suppress(Exception):
+                    await self._process.wait()
+
+        for task in (self._reader_task, self._stderr_task):
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+
+        self._reader_task = None
+        self._stderr_task = None
+        self._process = None
+        self._drain_queue()
+
+    def _drain_queue(self) -> None:
+        while not self._queue.empty():
+            with contextlib.suppress(asyncio.QueueEmpty):
+                self._queue.get_nowait()
+
+    async def _read_stderr(self) -> None:
+        assert self._process is not None and self._process.stderr is not None
+        try:
+            while True:
+                line = await self._process.stderr.readline()
+                if not line:
+                    break
+                decoded = line.decode("utf-8", errors="replace").strip()
+                if decoded:
+                    self._stderr_lines.append(decoded)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.debug("Error reading FFmpeg video stderr", exc_info=True)
+
+    async def _read_loop(self) -> None:
+        assert self._process is not None and self._process.stdout is not None
+        frame_bytes = self.video_config.frame_size_bytes
+        try:
+            while not self._stopping:
+                await self._paused_event.wait()
+                try:
+                    frame = await self._process.stdout.readexactly(frame_bytes)
+                except asyncio.IncompleteReadError:
+                    break
+                await self._queue.put(frame)
+
+            rc = await self._process.wait()
+            if self._stderr_task is not None:
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await self._stderr_task
+
+            if not self._stopping and rc != 0:
+                detail = " | ".join(self._stderr_lines) or f"FFmpeg exited with status {rc}"
+                await self._queue.put(StreamError(f"Video stream error: {detail}"))
+            else:
+                await self._queue.put(None)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if not self._stopping:
+                await self._queue.put(StreamError(f"Video reader failure: {exc}"))
+        finally:
+            self._running = False

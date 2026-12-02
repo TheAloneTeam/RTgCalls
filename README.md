@@ -1,1 +1,102 @@
 # RTgCalls
+
+**RTgCalls** (`import rtgcalls`) is an independent, asynchronous Python library for Telegram group voice chat signaling, bounded-memory audio/video media streaming, and multi-account call management, backed by an optional C++17 native media processing engine (**RTgCore**).
+
+## Features & Honest Scope
+
+### Implemented and Tested
+- **Async Public API (`RTgCalls`)**: `start()`, `stop()`, `join_group_call()`, `leave_call()`, `play()`, `pause()`, `resume()`, `stop_playback()`, `set_volume()`, `seek()`, `set_speed()`, `enqueue()`, `skip()`, `get_state()`, `get_stats()`.
+- **Explicit Call State Machine**: `IDLE -> JOINING -> JOINED -> PLAYING / PAUSED -> RECONNECTING -> LEAVING -> ENDED / ERROR` with `InvalidStateError` guards.
+- **Bounded FFmpeg Audio & Video Pipelines**: Streams MP3, AAC, M4A, Opus, WAV, MP4, and HTTP/HTTPS URLs through FFmpeg into bounded `asyncio.Queue` buffers (no full-file downloads into RAM or temp disk copies).
+- **Optional C++17 Native Engine (`RTgCore` / `rtgcalls._rtgcore`)**: Thread-safe `RingBuffer`, `VideoFrameBuffer`, fixed-point PCM16 volume scaling, PCM16 mixing, and RMS calculation, with a seamless `PythonMediaEngine` fallback.
+- **Telegram MTProto Signaling Adapters**: Isolated `PyrogramAdapter` (tested with Pyrogram 2.0.106 TL types), `TelethonAdapter` (tested with Telethon 1.41.2 TL types), and `MockTelegramAdapter`.
+- **Event System**: Async/sync decorators (`@calls.on_playback_ended`, `@calls.on_stream_error`, etc.) with exception isolation.
+- **Multi-Account Assistant Manager**: `MultiAccountRTgCalls` with least-loaded assignment, health checks, and secret redaction in logs.
+
+### Current Limitations
+- **Live WebRTC DTLS-SRTP Media Transport**: Telegram's group call SFU requires a WebRTC/ICE/DTLS-SRTP media peer (`libwebrtc` / `tgcalls`) to exchange encrypted UDP RTP packets after `phone.JoinGroupCall` signaling. `RTgCalls` provides `LoopbackTransport` / `MockTransport` for local pipeline verification and `ExternalWebRTCTransport` as the explicit integration boundary (`MediaTransportProtocol`). Live Telegram SFU audio/video transmission requires binding a WebRTC peer backend to `MediaTransportProtocol`.
+- **Hydrogram**: Shares the Pyrogram-compatible adapter path via `detect_adapter()`, but has not been tested against a live Hydrogram installation.
+
+## Architecture
+
+```
++---------------------------------------------------------------+
+|                     Python API Layer (RTgCalls)               |
+|  client.py | state.py | events.py | stream.py | multi_account |
++-------------------------------+-------------------------------+
+                                |
+        +-----------------------+-----------------------+
+        v                                               v
++-----------------------+               +-----------------------+
+| Telegram Integration  |               |  Media & Engine Layer |
+| PyrogramAdapter       |               |  AudioStream (FFmpeg) |
+| TelethonAdapter       |               |  VideoStream (FFmpeg) |
+| MockTelegramAdapter   |               |  RTgCore C++17 / Py   |
++-----------------------+               +-----------------------+
+                                                        |
+                                                        v
+                                        +-----------------------+
+                                        | MediaTransportProtocol|
+                                        | Loopback / WebRTC     |
+                                        +-----------------------+
+```
+
+## Installation
+
+### Prerequisites
+- Python `>= 3.10`
+- `ffmpeg` and `ffprobe` on `PATH`
+- Optional (for `RTgCore` C++17 extension): C++17 compiler (`g++`, `clang++`, or MSVC)
+
+```bash
+pip install rtgcalls
+# With Telegram client extras:
+pip install "rtgcalls[pyrogram]"
+pip install "rtgcalls[telethon]"
+```
+
+To build from source:
+
+```bash
+git clone https://github.com/rtgcalls/RTgCalls.git
+cd RTgCalls
+pip install -e ".[dev,pyrogram,telethon]"
+```
+
+## Quick Start
+
+```python
+import asyncio
+from rtgcalls import MockTelegramAdapter, MockTransport, RTgCalls
+
+async def main() -> None:
+    calls = RTgCalls(MockTelegramAdapter(), transport=MockTransport())
+
+    @calls.on_playback_ended
+    async def on_ended(_client: RTgCalls, chat_id: int) -> None:
+        print(f"Playback ended in {chat_id}")
+
+    await calls.start()
+    await calls.join_group_call(-100123456789)
+    await calls.play(-100123456789, "song.mp3")
+    await calls.set_volume(-100123456789, 75)
+    await calls.leave_call(-100123456789)
+    await calls.stop()
+
+asyncio.run(main())
+```
+
+## Documentation
+
+- [Installation](docs/installation.md)
+- [Quick Start](docs/quickstart.md)
+- [API Reference](docs/api-reference.md)
+- [Audio Streaming](docs/audio-streaming.md)
+- [Video Streaming](docs/video-streaming.md)
+- [Events](docs/events.md)
+- [Architecture](docs/architecture.md)
+- [Troubleshooting](docs/troubleshooting.md)
+
+## License
+
+MIT License. See [LICENSE](LICENSE).

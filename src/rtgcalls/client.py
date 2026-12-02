@@ -1,0 +1,584 @@
+"""Main asynchronous RTgCalls client and call session lifecycle manager."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from dataclasses import dataclass, field
+import logging
+from typing import Any
+
+from rtgcalls.adapters import (
+    GroupCallInfo,
+    ParticipantInfo,
+    TelegramAdapter,
+    detect_adapter,
+)
+from rtgcalls.config import AudioConfig, RTgCallsConfig, VideoConfig
+from rtgcalls.engine import (
+    ExternalWebRTCTransport,
+    MediaEngineProtocol,
+    MediaTransportProtocol,
+    create_media_engine,
+)
+from rtgcalls.events import EventCallback, EventDispatcher, EventType
+from rtgcalls.exceptions import (
+    CallAlreadyExistsError,
+    CallNotFoundError,
+    ClientNotStartedError,
+    GroupCallNotFoundError,
+    InvalidArgumentError,
+    InvalidStateError,
+)
+from rtgcalls.state import CallState, CallStateMachine
+from rtgcalls.stream import CallStreamController, MediaQueue, MediaTrack
+from rtgcalls.utils.logging import configure_logging
+from rtgcalls.utils.media_probe import validate_source
+
+logger = logging.getLogger("rtgcalls.client")
+
+
+@dataclass
+class _CallSession:
+    """Internal state for a single active group call."""
+
+    chat_id: int
+    state_machine: CallStateMachine
+    queue: MediaQueue
+    controller: CallStreamController
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    call_info: GroupCallInfo | None = None
+    reconnect_attempts: int = 0
+
+
+def _validate_chat_id(chat_id: Any) -> int:
+    if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id == 0:
+        raise InvalidArgumentError(f"chat_id must be a non-zero integer, got {chat_id!r}.")
+    return chat_id
+
+
+class RTgCalls:
+    """Asynchronous Telegram group voice chat & media streaming client."""
+
+    def __init__(
+        self,
+        client: Any,
+        config: RTgCallsConfig | None = None,
+        *,
+        transport: MediaTransportProtocol | None = None,
+        engine: MediaEngineProtocol | None = None,
+    ) -> None:
+        self._config = config or RTgCallsConfig()
+        configure_logging()
+        self._adapter: TelegramAdapter = detect_adapter(client)
+        self._engine: MediaEngineProtocol = engine or create_media_engine(
+            prefer_native=self._config.prefer_native
+        )
+        self._transport: MediaTransportProtocol = transport or ExternalWebRTCTransport()
+        self._events = EventDispatcher()
+        self._sessions: dict[int, _CallSession] = {}
+        self._call_id_to_chat_id: dict[int, int] = {}
+        self._started = False
+        self._global_lock = asyncio.Lock()
+
+        self._adapter.set_participant_callback(self._on_adapter_participant_update)
+
+    @property
+    def is_started(self) -> bool:
+        return self._started
+
+    @property
+    def config(self) -> RTgCallsConfig:
+        return self._config
+
+    @property
+    def engine_backend(self) -> str:
+        return self._engine.backend_name
+
+    @property
+    def active_calls(self) -> tuple[int, ...]:
+        return tuple(
+            cid for cid, sess in self._sessions.items() if sess.state_machine.is_active
+        )
+
+    def get_state(self, chat_id: int) -> CallState:
+        """Return the current CallState for `chat_id` (or IDLE if not joined)."""
+        cid = _validate_chat_id(chat_id)
+        sess = self._sessions.get(cid)
+        return sess.state_machine.state if sess is not None else CallState.IDLE
+
+    def get_stats(self, chat_id: int) -> dict[str, Any]:
+        """Return diagnostic stats for an active call."""
+        cid = _validate_chat_id(chat_id)
+        sess = self._require_session(cid)
+        stats = sess.controller.stats
+        stats["state"] = sess.state_machine.state.value
+        stats["queued_tracks"] = len(sess.queue)
+        stats["reconnect_attempts"] = sess.reconnect_attempts
+        return stats
+
+    def get_queue(self, chat_id: int) -> tuple[MediaTrack, ...]:
+        """Return queued tracks for `chat_id`."""
+        cid = _validate_chat_id(chat_id)
+        sess = self._require_session(cid)
+        return sess.queue.items
+
+    def clear_queue(self, chat_id: int) -> None:
+        """Clear queued tracks for `chat_id`."""
+        cid = _validate_chat_id(chat_id)
+        sess = self._require_session(cid)
+        sess.queue.clear()
+
+    # ------------------------------------------------------------------
+    # Event registration decorators
+    # ------------------------------------------------------------------
+
+    def on_call_started(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.CALL_STARTED, callback)
+
+    def on_call_joined(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.CALL_JOINED, callback)
+
+    def on_call_left(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.CALL_LEFT, callback)
+
+    def on_playback_started(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.PLAYBACK_STARTED, callback)
+
+    def on_playback_paused(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.PLAYBACK_PAUSED, callback)
+
+    def on_playback_resumed(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.PLAYBACK_RESUMED, callback)
+
+    def on_playback_ended(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.PLAYBACK_ENDED, callback)
+
+    def on_stream_error(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.STREAM_ERROR, callback)
+
+    def on_reconnecting(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.RECONNECTING, callback)
+
+    def on_participant_updated(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.PARTICIPANT_UPDATED, callback)
+
+    def on_video_state_changed(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.VIDEO_STATE_CHANGED, callback)
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
+
+    async def start(self) -> None:
+        """Start the underlying Telegram adapter and prepare RTgCalls."""
+        async with self._global_lock:
+            if self._started:
+                return
+            await asyncio.wait_for(
+                self._adapter.start(),
+                timeout=self._config.operation_timeout_seconds,
+            )
+            self._started = True
+            logger.info(
+                "RTgCalls started (adapter=%s, engine=%s)",
+                self._adapter.name,
+                self._engine.backend_name,
+            )
+
+    async def stop(self) -> None:
+        """Leave all active calls, stop streams, and shut down cleanly."""
+        async with self._global_lock:
+            if not self._started:
+                return
+            for chat_id in list(self._sessions):
+                with contextlib.suppress(Exception):
+                    await self.leave_call(chat_id)
+            await self._transport.close_all()
+            with contextlib.suppress(Exception):
+                await self._adapter.stop()
+            self._sessions.clear()
+            self._call_id_to_chat_id.clear()
+            self._started = False
+            logger.info("RTgCalls stopped")
+
+    async def join_group_call(
+        self,
+        chat_id: int,
+        *,
+        join_as: int | str | None = None,
+        muted: bool = False,
+        video_stopped: bool = True,
+        create_if_missing: bool = True,
+        title: str | None = None,
+    ) -> GroupCallInfo:
+        """Join an existing group call (or create one if `create_if_missing` is True)."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+
+        existing = self._sessions.get(cid)
+        if existing is not None and existing.state_machine.is_active:
+            raise CallAlreadyExistsError(f"Already in an active call for chat_id={cid}.")
+
+        sm = CallStateMachine(CallState.IDLE)
+        sm.transition(CallState.JOINING, reason="join_group_call")
+        controller = CallStreamController(
+            cid,
+            self._engine,
+            self._transport,
+            self._config.buffer,
+            ffmpeg_path=self._config.ffmpeg_path,
+            on_track_ended=self._handle_track_ended,
+            on_stream_error=self._handle_stream_error,
+            on_video_state=self._handle_video_state,
+        )
+        session = _CallSession(
+            chat_id=cid,
+            state_machine=sm,
+            queue=MediaQueue(max_size=self._config.queue_max_size),
+            controller=controller,
+        )
+        self._sessions[cid] = session
+
+        try:
+            call_info = await asyncio.wait_for(
+                self._adapter.get_group_call(cid),
+                timeout=self._config.operation_timeout_seconds,
+            )
+            if call_info is None:
+                if not create_if_missing:
+                    raise GroupCallNotFoundError(f"No active group call in chat_id={cid}.")
+                call_info = await asyncio.wait_for(
+                    self._adapter.create_group_call(cid, title=title),
+                    timeout=self._config.operation_timeout_seconds,
+                )
+                await self._events.emit(EventType.CALL_STARTED, self, cid)
+
+            offer_json = await self._transport.create_offer(cid, self._config.audio)
+            answer_json = await asyncio.wait_for(
+                self._adapter.join_group_call(
+                    cid,
+                    call_info,
+                    offer_json,
+                    join_as=join_as,
+                    muted=muted,
+                    video_stopped=video_stopped,
+                ),
+                timeout=self._config.operation_timeout_seconds,
+            )
+            await self._transport.set_answer(cid, answer_json)
+
+            session.call_info = call_info
+            self._call_id_to_chat_id[call_info.call_id] = cid
+            sm.transition(CallState.JOINED, reason="joined")
+            await self._events.emit(EventType.CALL_JOINED, self, cid)
+            return call_info
+        except Exception:
+            if sm.can_transition_to(CallState.ERROR):
+                sm.transition(CallState.ERROR, reason="join_failed")
+            await self._cleanup_session(cid)
+            raise
+
+    async def leave_call(self, chat_id: int) -> None:
+        """Stop playback, leave the Telegram group call, and clean up resources."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        session = self._require_session(cid)
+
+        async with session.lock:
+            if not session.state_machine.can_leave:
+                raise InvalidStateError(
+                    f"Cannot leave call in state {session.state_machine.state.value!r}.",
+                    current_state=session.state_machine.state.value,
+                )
+            session.state_machine.transition(CallState.LEAVING, reason="leave_call")
+            try:
+                await session.controller.stop()
+                session.queue.clear()
+                if session.call_info is not None:
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(
+                            self._adapter.leave_group_call(cid, session.call_info),
+                            timeout=self._config.operation_timeout_seconds,
+                        )
+                    self._call_id_to_chat_id.pop(session.call_info.call_id, None)
+                await self._transport.close_session(cid)
+                session.state_machine.transition(CallState.ENDED, reason="left")
+            finally:
+                self._sessions.pop(cid, None)
+            await self._events.emit(EventType.CALL_LEFT, self, cid)
+
+    async def play(
+        self,
+        chat_id: int,
+        source: str,
+        *,
+        audio_config: AudioConfig | None = None,
+        video_config: VideoConfig | None = None,
+        volume: int | None = None,
+        speed: float = 1.0,
+        seek_seconds: float = 0.0,
+        include_video: bool = False,
+    ) -> None:
+        """Start or replace playback in an active group call."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        validated_source = validate_source(source)
+        vol = self._config.default_volume if volume is None else volume
+        if not 0 <= vol <= 200:
+            raise InvalidArgumentError(f"volume must be between 0 and 200, got {vol}.")
+        if not 0.25 <= speed <= 4.0:
+            raise InvalidArgumentError(f"speed must be between 0.25 and 4.0, got {speed}.")
+        if seek_seconds < 0:
+            raise InvalidArgumentError(f"seek_seconds must be >= 0, got {seek_seconds}.")
+
+        session = self._require_session(cid)
+        async with session.lock:
+            if not session.state_machine.can_play:
+                raise InvalidStateError(
+                    f"Cannot start playback while call is in state {session.state_machine.state.value!r}.",
+                    current_state=session.state_machine.state.value,
+                )
+            track = MediaTrack(
+                source=validated_source,
+                audio_config=audio_config or self._config.audio,
+                video_config=(video_config or self._config.video) if include_video else None,
+                volume=vol,
+                speed=speed,
+                seek_seconds=seek_seconds,
+                include_video=include_video,
+            )
+            await session.controller.start_track(track)
+            session.reconnect_attempts = 0
+            session.state_machine.transition(CallState.PLAYING, reason="play")
+            await self._events.emit(EventType.PLAYBACK_STARTED, self, cid, track)
+
+    async def enqueue(
+        self,
+        chat_id: int,
+        source: str,
+        *,
+        audio_config: AudioConfig | None = None,
+        video_config: VideoConfig | None = None,
+        volume: int | None = None,
+        speed: float = 1.0,
+        include_video: bool = False,
+    ) -> int:
+        """Enqueue a track, or start playing immediately if the call is idle (JOINED)."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        validated_source = validate_source(source)
+        session = self._require_session(cid)
+
+        if session.state_machine.state == CallState.JOINED:
+            await self.play(
+                cid,
+                validated_source,
+                audio_config=audio_config,
+                video_config=video_config,
+                volume=volume,
+                speed=speed,
+                include_video=include_video,
+            )
+            return 0
+
+        vol = self._config.default_volume if volume is None else volume
+        track = MediaTrack(
+            source=validated_source,
+            audio_config=audio_config or self._config.audio,
+            video_config=(video_config or self._config.video) if include_video else None,
+            volume=vol,
+            speed=speed,
+            include_video=include_video,
+        )
+        return session.queue.enqueue(track)
+
+    async def skip(self, chat_id: int) -> bool:
+        """Skip to the next queued track, or stop playback if queue is empty."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        session = self._require_session(cid)
+        next_track = session.queue.pop_next()
+        if next_track is None:
+            await self.stop_playback(cid)
+            return False
+        await self.play(
+            cid,
+            next_track.source,
+            audio_config=next_track.audio_config,
+            video_config=next_track.video_config,
+            volume=next_track.volume,
+            speed=next_track.speed,
+            include_video=next_track.include_video,
+        )
+        return True
+
+    async def stop_playback(self, chat_id: int) -> None:
+        """Stop current playback while remaining in the group call."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        session = self._require_session(cid)
+        async with session.lock:
+            await session.controller.stop()
+            if session.state_machine.state in {CallState.PLAYING, CallState.PAUSED}:
+                session.state_machine.transition(CallState.JOINED, reason="stop_playback")
+
+    async def pause(self, chat_id: int) -> None:
+        """Pause active playback."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        session = self._require_session(cid)
+        async with session.lock:
+            if not session.state_machine.can_pause:
+                raise InvalidStateError(
+                    f"Cannot pause while call is in state {session.state_machine.state.value!r}.",
+                    current_state=session.state_machine.state.value,
+                )
+            await session.controller.pause()
+            session.state_machine.transition(CallState.PAUSED, reason="pause")
+            await self._events.emit(EventType.PLAYBACK_PAUSED, self, cid)
+
+    async def resume(self, chat_id: int) -> None:
+        """Resume paused playback."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        session = self._require_session(cid)
+        async with session.lock:
+            if not session.state_machine.can_resume:
+                raise InvalidStateError(
+                    f"Cannot resume while call is in state {session.state_machine.state.value!r}.",
+                    current_state=session.state_machine.state.value,
+                )
+            await session.controller.resume()
+            session.state_machine.transition(CallState.PLAYING, reason="resume")
+            await self._events.emit(EventType.PLAYBACK_RESUMED, self, cid)
+
+    async def set_volume(self, chat_id: int, volume: int) -> None:
+        """Set playback volume (0 to 200 percent)."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        if isinstance(volume, bool) or not isinstance(volume, int) or not 0 <= volume <= 200:
+            raise InvalidArgumentError(f"volume must be an integer between 0 and 200, got {volume!r}.")
+        session = self._require_session(cid)
+        session.controller.set_volume(volume)
+
+    async def seek(self, chat_id: int, position_seconds: float) -> None:
+        """Seek the current track to `position_seconds`."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        if isinstance(position_seconds, bool) or not isinstance(position_seconds, (int, float)):
+            raise InvalidArgumentError("position_seconds must be a number.")
+        if position_seconds < 0:
+            raise InvalidArgumentError(f"position_seconds must be >= 0, got {position_seconds}.")
+        session = self._require_session(cid)
+        async with session.lock:
+            if not session.state_machine.can_seek:
+                raise InvalidStateError(
+                    f"Cannot seek while call is in state {session.state_machine.state.value!r}.",
+                    current_state=session.state_machine.state.value,
+                )
+            await session.controller.seek(float(position_seconds))
+
+    async def set_speed(self, chat_id: int, speed: float) -> None:
+        """Adjust playback speed (0.25x to 4.0x)."""
+        self._require_started()
+        cid = _validate_chat_id(chat_id)
+        if not 0.25 <= speed <= 4.0:
+            raise InvalidArgumentError(f"speed must be between 0.25 and 4.0, got {speed}.")
+        session = self._require_session(cid)
+        async with session.lock:
+            if not session.state_machine.can_seek:
+                raise InvalidStateError(
+                    f"Cannot set speed while call is in state {session.state_machine.state.value!r}.",
+                    current_state=session.state_machine.state.value,
+                )
+            await session.controller.set_speed(float(speed))
+
+    # ------------------------------------------------------------------
+    # Internal callbacks & recovery
+    # ------------------------------------------------------------------
+
+    def _require_started(self) -> None:
+        if not self._started:
+            raise ClientNotStartedError("RTgCalls.start() must be called before using this method.")
+
+    def _require_session(self, chat_id: int) -> _CallSession:
+        sess = self._sessions.get(chat_id)
+        if sess is None or not sess.state_machine.is_active:
+            raise CallNotFoundError(f"No active call found for chat_id={chat_id}.")
+        return sess
+
+    async def _cleanup_session(self, chat_id: int) -> None:
+        session = self._sessions.pop(chat_id, None)
+        if session is not None:
+            with contextlib.suppress(Exception):
+                await session.controller.stop()
+            if session.call_info is not None:
+                self._call_id_to_chat_id.pop(session.call_info.call_id, None)
+        with contextlib.suppress(Exception):
+            await self._transport.close_session(chat_id)
+
+    async def _handle_track_ended(self, chat_id: int, track: MediaTrack) -> None:
+        session = self._sessions.get(chat_id)
+        if session is None or not session.state_machine.is_active:
+            return
+
+        await self._events.emit(EventType.PLAYBACK_ENDED, self, chat_id)
+
+        next_track = session.queue.pop_next()
+        if next_track is not None:
+            try:
+                await session.controller.start_track(next_track)
+                await self._events.emit(EventType.PLAYBACK_STARTED, self, chat_id, next_track)
+                return
+            except Exception as exc:
+                await self._handle_stream_error(chat_id, exc)
+                return
+
+        if session.state_machine.can_transition_to(CallState.JOINED):
+            session.state_machine.transition(CallState.JOINED, reason="playback_ended")
+
+    async def _handle_stream_error(self, chat_id: int, exc: Exception) -> None:
+        session = self._sessions.get(chat_id)
+        if session is None:
+            return
+
+        await self._events.emit(EventType.STREAM_ERROR, self, chat_id, exc)
+        rc = self._config.reconnect
+        current_track = session.controller.current_track
+        if rc.enabled and current_track is not None and session.reconnect_attempts < rc.max_attempts:
+            session.reconnect_attempts += 1
+            delay = rc.delay_for_attempt(session.reconnect_attempts)
+            if session.state_machine.can_transition_to(CallState.RECONNECTING):
+                session.state_machine.transition(
+                    CallState.RECONNECTING,
+                    reason=f"retry_{session.reconnect_attempts}",
+                )
+            await self._events.emit(
+                EventType.RECONNECTING, self, chat_id, session.reconnect_attempts
+            )
+            await asyncio.sleep(delay)
+            if chat_id in self._sessions and session.state_machine.state == CallState.RECONNECTING:
+                try:
+                    await session.controller.start_track(current_track)
+                    session.state_machine.transition(CallState.PLAYING, reason="reconnected")
+                    return
+                except Exception as retry_exc:
+                    logger.warning(
+                        "Reconnect attempt %d failed for chat_id=%s: %s",
+                        session.reconnect_attempts,
+                        chat_id,
+                        retry_exc,
+                    )
+                    await self._handle_stream_error(chat_id, retry_exc)
+                    return
+
+        if session.state_machine.can_transition_to(CallState.ERROR):
+            session.state_machine.transition(CallState.ERROR, reason="stream_failed")
+
+    async def _handle_video_state(self, chat_id: int, active: bool) -> None:
+        await self._events.emit(EventType.VIDEO_STATE_CHANGED, self, chat_id, active)
+
+    async def _on_adapter_participant_update(self, info: ParticipantInfo) -> None:
+        resolved_chat = self._call_id_to_chat_id.get(info.chat_id, info.chat_id)
+        await self._events.emit(EventType.PARTICIPANT_UPDATED, self, resolved_chat, info)

@@ -1,0 +1,6 @@
+include LICENSE README.md CHANGELOG.md CONTRIBUTING.md pyproject.toml setup.py
+recursive-include native/include *.hpp
+recursive-include native/src *.cpp
+recursive-include native/tests *.cpp
+include native/CMakeLists.txt
+recursive-include src/rtgcalls py.typed
