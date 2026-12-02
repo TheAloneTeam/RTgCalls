@@ -99,6 +99,11 @@ asyncio.run(main())
 - [Architecture](docs/architecture.md)
 - [Troubleshooting](docs/troubleshooting.md)
 
+## Community & Support
+
+- **Telegram Channel:** [https://t.me/RTgCalls](https://t.me/RTgCalls)
+- **Telegram Group Chat:** [https://t.me/RTgCall](https://t.me/RTgCall)
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).

@@ -8,3 +8,8 @@ For bug reports, feature requests, and usage questions:
    - Python version, OS, and `rtgcalls.__version__`
    - `rtgcalls.get_capabilities()` output
    - Minimal reproducible code snippet (with all credentials removed)
+
+## Community
+
+- **Telegram Channel:** [https://t.me/RTgCalls](https://t.me/RTgCalls)
+- **Telegram Group Chat:** [https://t.me/RTgCall](https://t.me/RTgCall)
