@@ -30,6 +30,16 @@ from rtgcalls.exceptions import (
     InvalidArgumentError,
     InvalidStateError,
 )
+from rtgcalls.rooms import (
+    PlaybackSyncState,
+    Room,
+    RoomManager,
+    RoomParticipant,
+    RoomPermission,
+    RoomRole,
+    RoomState,
+    RoomVisibility,
+)
 from rtgcalls.state import CallState, CallStateMachine
 from rtgcalls.stream import CallStreamController, MediaQueue, MediaTrack
 from rtgcalls.utils.logging import configure_logging
@@ -76,6 +86,7 @@ class RTgCalls:
         )
         self._transport: MediaTransportProtocol = transport or ExternalWebRTCTransport()
         self._events = EventDispatcher()
+        self._rooms = RoomManager()
         self._sessions: dict[int, _CallSession] = {}
         self._call_id_to_chat_id: dict[int, int] = {}
         self._started = False
@@ -178,6 +189,24 @@ class RTgCalls:
     def on_fatal_error(self, callback: EventCallback | None = None) -> EventCallback:
         return self._events.on(EventType.FATAL_ERROR, callback)
 
+    def on_room_created(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.ROOM_CREATED, callback)
+
+    def on_participant_joined(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.PARTICIPANT_JOINED, callback)
+
+    def on_participant_left(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.PARTICIPANT_LEFT, callback)
+
+    def on_room_state_changed(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.ROOM_STATE_CHANGED, callback)
+
+    def on_room_closed(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.ROOM_CLOSED, callback)
+
+    def on_track_changed(self, callback: EventCallback | None = None) -> EventCallback:
+        return self._events.on(EventType.TRACK_CHANGED, callback)
+
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
@@ -207,6 +236,7 @@ class RTgCalls:
                 with contextlib.suppress(Exception):
                     await self.leave_call(chat_id)
             await self._transport.close_all()
+            await self._rooms.close_all()
             with contextlib.suppress(Exception):
                 await self._adapter.stop()
             self._sessions.clear()
@@ -366,6 +396,7 @@ class RTgCalls:
             session.state_machine.transition(CallState.PLAYING, reason="play")
             if was_playing:
                 await self._events.emit(EventType.STREAM_REPLACED, self, cid, track)
+                await self._events.emit(EventType.TRACK_CHANGED, self, cid, track)
             await self._events.emit(EventType.PLAYBACK_STARTED, self, cid, track)
 
     async def enqueue(
@@ -508,6 +539,198 @@ class RTgCalls:
                     current_state=session.state_machine.state.value,
                 )
             await session.controller.set_speed(float(speed))
+
+    # ------------------------------------------------------------------
+    # Room Management & Synchronized Playback State
+    # ------------------------------------------------------------------
+
+    async def create_room(
+        self,
+        owner_id: str = "default",
+        *,
+        room_id: str | None = None,
+        visibility: RoomVisibility = RoomVisibility.PUBLIC,
+        access_code: str | None = None,
+        max_participants: int = 100,
+        chat_id: int | None = None,
+    ) -> Room:
+        """Create an in-memory RTgCalls room with a unique shareable room_id."""
+        self._require_started()
+        if chat_id is not None:
+            _validate_chat_id(chat_id)
+        room = await self._rooms.create_room(
+            owner_id=owner_id,
+            room_id=room_id,
+            visibility=visibility,
+            access_code=access_code,
+            max_participants=max_participants,
+            chat_id=chat_id,
+        )
+        await self._events.emit(EventType.ROOM_CREATED, self, room)
+        return room
+
+    def get_room(self, room_id: str) -> Room:
+        """Return an existing room by room_id."""
+        self._require_started()
+        return self._rooms.get_room(room_id)
+
+    def list_rooms(self, *, include_closed: bool = False) -> tuple[Room, ...]:
+        """List rooms managed by this client."""
+        self._require_started()
+        return self._rooms.list_rooms(include_closed=include_closed)
+
+    async def join_room(
+        self,
+        room_id: str,
+        participant_id: str = "default",
+        *,
+        access_code: str | None = None,
+        role: RoomRole = RoomRole.LISTENER,
+    ) -> RoomParticipant:
+        """Join an existing room by room_id."""
+        self._require_started()
+        room = self._rooms.get_room(room_id)
+        prev_state = room.state
+        participant = await self._rooms.join_room(
+            room_id,
+            participant_id=participant_id,
+            access_code=access_code,
+            role=role,
+        )
+        await self._events.emit(EventType.PARTICIPANT_JOINED, self, room_id, participant)
+        if room.state != prev_state:
+            await self._events.emit(EventType.ROOM_STATE_CHANGED, self, room, room.state)
+        return participant
+
+    async def leave_room(self, room_id: str, participant_id: str = "default") -> RoomParticipant:
+        """Leave a room safely."""
+        self._require_started()
+        participant = await self._rooms.leave_room(room_id, participant_id=participant_id)
+        await self._events.emit(EventType.PARTICIPANT_LEFT, self, room_id, participant)
+        return participant
+
+    async def close_room(self, room_id: str, *, requester_id: str = "default") -> Room:
+        """Close a room (requires owner or CLOSE_ROOM permission)."""
+        self._require_started()
+        room = await self._rooms.close_room(room_id, requester_id=requester_id)
+        await self._events.emit(EventType.ROOM_STATE_CHANGED, self, room, RoomState.CLOSED)
+        await self._events.emit(EventType.ROOM_CLOSED, self, room)
+        return room
+
+    async def set_room_participant_role(
+        self,
+        room_id: str,
+        participant_id: str,
+        role: RoomRole,
+        *,
+        requester_id: str = "default",
+    ) -> RoomParticipant:
+        """Update a room participant's role and default permissions."""
+        self._require_started()
+        return await self._rooms.set_participant_role(
+            room_id,
+            participant_id,
+            role,
+            requester_id=requester_id,
+        )
+
+    async def grant_room_permission(
+        self,
+        room_id: str,
+        participant_id: str,
+        permission: RoomPermission,
+        *,
+        requester_id: str = "default",
+    ) -> RoomParticipant:
+        """Grant a permission to a room participant."""
+        self._require_started()
+        return await self._rooms.grant_permission(
+            room_id,
+            participant_id,
+            permission,
+            requester_id=requester_id,
+        )
+
+    async def revoke_room_permission(
+        self,
+        room_id: str,
+        participant_id: str,
+        permission: RoomPermission,
+        *,
+        requester_id: str = "default",
+    ) -> RoomParticipant:
+        """Revoke a permission from a room participant."""
+        self._require_started()
+        return await self._rooms.revoke_permission(
+            room_id,
+            participant_id,
+            permission,
+            requester_id=requester_id,
+        )
+
+    async def sync_room_playback(
+        self,
+        room_id: str,
+        *,
+        requester_id: str = "default",
+        track_source: str | None = None,
+        is_playing: bool = True,
+        position_seconds: float = 0.0,
+        speed: float = 1.0,
+    ) -> PlaybackSyncState:
+        """Update synchronized playback state for a room and emit room sync events."""
+        self._require_started()
+        room = self._rooms.get_room(room_id)
+        prev_track = room.playback_sync.track_source
+        prev_state = room.state
+        sync_state = await self._rooms.update_playback_sync(
+            room_id,
+            requester_id=requester_id,
+            track_source=track_source,
+            is_playing=is_playing,
+            position_seconds=position_seconds,
+            speed=speed,
+        )
+        if track_source is not None and track_source != prev_track:
+            await self._events.emit(EventType.TRACK_CHANGED, self, room_id, sync_state)
+        if room.state != prev_state:
+            await self._events.emit(EventType.ROOM_STATE_CHANGED, self, room, room.state)
+        return sync_state
+
+    async def pause_room_playback(
+        self,
+        room_id: str,
+        *,
+        requester_id: str = "default",
+    ) -> PlaybackSyncState:
+        """Pause synchronized room playback while preserving monotonic elapsed position."""
+        self._require_started()
+        room = self._rooms.get_room(room_id)
+        prev_state = room.state
+        sync_state = await self._rooms.pause_playback_sync(room_id, requester_id=requester_id)
+        if room.state != prev_state:
+            await self._events.emit(EventType.ROOM_STATE_CHANGED, self, room, room.state)
+        return sync_state
+
+    async def resume_room_playback(
+        self,
+        room_id: str,
+        *,
+        requester_id: str = "default",
+    ) -> PlaybackSyncState:
+        """Resume synchronized room playback from its paused position."""
+        self._require_started()
+        room = self._rooms.get_room(room_id)
+        prev_state = room.state
+        sync_state = await self._rooms.resume_playback_sync(room_id, requester_id=requester_id)
+        if room.state != prev_state:
+            await self._events.emit(EventType.ROOM_STATE_CHANGED, self, room, room.state)
+        return sync_state
+
+    def get_room_playback_sync(self, room_id: str) -> dict[str, object]:
+        """Return a serializable synchronized playback snapshot for late joiners."""
+        self._require_started()
+        return self._rooms.get_room(room_id).playback_sync.snapshot()
 
     # ------------------------------------------------------------------
     # Internal callbacks & recovery

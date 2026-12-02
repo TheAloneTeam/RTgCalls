@@ -69,3 +69,31 @@ class TransportError(RTgCallsError):
 
 class NativeEngineError(RTgCallsError):
     """Raised when the native RTgCore engine encounters an error."""
+
+
+class RoomError(RTgCallsError):
+    """Base exception for RTgCalls Room System errors."""
+
+
+class RoomNotFoundError(RoomError):
+    """Raised when a room_id does not exist."""
+
+
+class RoomAlreadyExistsError(RoomError):
+    """Raised when creating a room with an already existing room_id."""
+
+
+class RoomClosedError(RoomError):
+    """Raised when operating on a closed room."""
+
+
+class RoomFullError(RoomError):
+    """Raised when a room has reached its max_participants limit."""
+
+
+class RoomAuthorizationError(RoomError):
+    """Raised when a caller lacks permission or provides an invalid access code."""
+
+
+class DuplicateParticipantError(RoomError):
+    """Raised when a participant attempts to join a room they are already in."""

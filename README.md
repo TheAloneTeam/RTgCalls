@@ -5,7 +5,8 @@
 ## Features & Honest Scope
 
 ### Implemented and Tested
-- **Async Public API (`RTgCalls`)**: `start()`, `stop()`, `join_group_call()`, `leave_call()`, `play()`, `pause()`, `resume()`, `stop_playback()`, `set_volume()`, `seek()`, `set_speed()`, `enqueue()`, `skip()`, `get_state()`, `get_stats()`.
+- **Async Public API (`RTgCalls`)**: `start()`, `stop()`, `join_group_call()`, `leave_call()`, `play()`, `pause()`, `resume()`, `stop_playback()`, `set_volume()`, `seek()`, `set_speed()`, `enqueue()`, `skip()`, `get_state()`, `get_stats()`, plus Room System methods (`create_room()`, `join_room()`, `leave_room()`, `close_room()`, `sync_room_playback()`, `pause_room_playback()`, `resume_room_playback()`, `get_room_playback_sync()`).
+- **In-Memory Room Management & Synchronized Playback State**: Unique shareable `room_id`s, public/private visibility with SHA-256 + `hmac.compare_digest` access-code verification, role-based permissions (`OWNER`, `MODERATOR`, `LISTENER`), capacity limits, duplicate-join protection, and monotonic-clock `PlaybackSyncState` for late joiners. (Single-process in-memory storage; not distributed across servers.)
 - **Explicit Call State Machine**: `IDLE -> JOINING -> JOINED -> PLAYING / PAUSED -> RECONNECTING -> LEAVING -> ENDED / ERROR` with `InvalidStateError` guards.
 - **Bounded FFmpeg Audio & Video Pipelines**: Streams MP3, AAC, M4A, Opus, WAV, MP4, and HTTP/HTTPS URLs through FFmpeg into bounded `asyncio.Queue` buffers (no full-file downloads into RAM or temp disk copies).
 - **Optional C++17 Native Engine (`RTgCore` / `rtgcalls._rtgcore`)**: Thread-safe `RingBuffer`, `VideoFrameBuffer`, fixed-point PCM16 volume scaling, PCM16 mixing, and RMS calculation, with a seamless `PythonMediaEngine` fallback.
@@ -91,6 +92,7 @@ asyncio.run(main())
 - [Installation](docs/installation.md)
 - [Quick Start](docs/quickstart.md)
 - [API Reference](docs/api-reference.md)
+- [Room Management & Sync](docs/rooms.md)
 - [Audio Streaming](docs/audio-streaming.md)
 - [Video Streaming](docs/video-streaming.md)
 - [Events](docs/events.md)

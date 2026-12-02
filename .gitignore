@@ -39,3 +39,6 @@ htmlcov/
 *.zip
 .DS_Store
 Thumbs.db
+
+# Node.js native build artifacts
+bindings/nodejs/build/

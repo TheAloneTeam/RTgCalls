@@ -33,6 +33,12 @@ class EventType(str, Enum):
     PARTICIPANT_UPDATED = "participant_updated"
     VIDEO_STATE_CHANGED = "video_state_changed"
     FATAL_ERROR = "fatal_error"
+    ROOM_CREATED = "room_created"
+    PARTICIPANT_JOINED = "participant_joined"
+    PARTICIPANT_LEFT = "participant_left"
+    ROOM_STATE_CHANGED = "room_state_changed"
+    ROOM_CLOSED = "room_closed"
+    TRACK_CHANGED = "track_changed"
 
 
 class EventDispatcher:

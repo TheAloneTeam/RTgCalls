@@ -27,6 +27,7 @@ nav:
   - Quick Start: quickstart.md
   - Architecture: architecture.md
   - API Reference: api-reference.md
+  - Room Management: rooms.md
   - Configuration: configuration.md
   - Lifecycle: lifecycle.md
   - Audio Streaming: audio-streaming.md
@@ -37,6 +38,7 @@ nav:
   - Benchmarks: benchmarks.md
   - Security: security.md
   - Compatibility: compatibility.md
+  - Language Support: language-support.md
   - Deployment: deployment.md
   - Troubleshooting: troubleshooting.md
   - FAQ: faq.md

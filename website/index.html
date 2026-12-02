@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RTgCalls — Real-Time Group Calls &amp; Media Streaming</title>
+  <meta name="description" content="Asynchronous Telegram group-call signaling, bounded FFmpeg media streaming, Room Management System, and C++17 RTgCore engine." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a href="#top" class="brand">
+        <span class="brand-badge">RT</span>
+        <span>RTgCalls</span>
+        <span class="version-pill">v0.1.0</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#quickstart">Quick Start</a>
+        <a href="#rooms">Room System</a>
+        <a href="#languages">Languages</a>
+        <a href="#architecture">Architecture</a>
+        <a href="https://github.com/TheAloneTeam/RTgCalls" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-inner">
+        <p class="eyebrow">Async Python • C/C++17 RTgCore • Node.js N-API • MIT Licensed</p>
+        <h1>Real-Time Group Call &amp; Media Streaming Engine</h1>
+        <p class="subtitle">
+          Asynchronous Telegram group-call signaling (Pyrogram &amp; Telethon), bounded-memory FFmpeg audio/video pipelines,
+          an in-memory Room Management System with monotonic playback sync, and a shared C++17 <strong>RTgCore</strong> engine.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#quickstart">Get Started</a>
+          <a class="btn btn-secondary" href="https://github.com/TheAloneTeam/RTgCalls" target="_blank" rel="noopener">View on GitHub</a>
+        </div>
+        <div class="install-bar">
+          <code>pip install rtgcalls</code>
+          <button class="copy-btn" data-copy="pip install rtgcalls">Copy</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <h2>Core Capabilities</h2>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Async Call Lifecycle</h3>
+            <p>Explicit state machine (<code>IDLE → JOINING → JOINED → PLAYING / PAUSED → RECONNECTING → ENDED</code>) with cancellation-safe cleanup and event isolation.</p>
+          </div>
+          <div class="card">
+            <h3>Bounded FFmpeg Pipelines</h3>
+            <p>Stream MP3, AAC, M4A, Opus, WAV, MP4, and HTTP/HTTPS URLs through bounded <code>asyncio.Queue</code> buffers without full-file RAM downloads.</p>
+          </div>
+          <div class="card">
+            <h3>RTgCore C++17 Engine</h3>
+            <p>Thread-safe <code>RingBuffer</code>, <code>VideoFrameBuffer</code>, PCM16 volume scaling, mixing, and RMS metering with a pure-Python fallback.</p>
+          </div>
+          <div class="card">
+            <h3>Room Management System</h3>
+            <p>Shareable Room IDs, public/private visibility, SHA-256 access codes, owner/moderator/listener roles, capacity limits, and duplicate-join protection.</p>
+          </div>
+          <div class="card">
+            <h3>Synchronized Music Rooms</h3>
+            <p>Monotonic-clock <code>PlaybackSyncState</code> tracking current track, play/pause state, speed, and elapsed position for late joiners.</p>
+          </div>
+          <div class="card">
+            <h3>Multi-Account Assistants</h3>
+            <p><code>MultiAccountRTgCalls</code> distributes concurrent calls across assistant accounts with least-loaded selection and health recovery.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section section-alt">
+      <div class="container">
+        <h2>Multi-Language Quick Start</h2>
+        <div class="tabs">
+          <button class="tab active" data-tab="python">Python</button>
+          <button class="tab" data-tab="c">C (C ABI)</button>
+          <button class="tab" data-tab="cpp">C++17</button>
+          <button class="tab" data-tab="nodejs">Node.js / TS</button>
+        </div>
+
+        <pre class="code-panel active" id="tab-python"><code>import asyncio
+from rtgcalls import MockTelegramAdapter, MockTransport, RTgCalls
+
+async def main() -> None:
+    calls = RTgCalls(MockTelegramAdapter(), transport=MockTransport())
+    await calls.start()
+
+    room = await calls.create_room(owner_id="alice")
+    await calls.join_room(room.room_id, participant_id="bob")
+    await calls.sync_room_playback(
+        room.room_id, requester_id="alice", track_source="https://example.com/audio.mp3"
+    )
+
+    await calls.join_group_call(-100123456789)
+    await calls.play(-100123456789, "song.mp3")
+    await calls.pause(-100123456789)
+    await calls.resume(-100123456789)
+    await calls.leave_call(-100123456789)
+    await calls.stop()
+
+asyncio.run(main())</code></pre>
+
+        <pre class="code-panel" id="tab-c"><code>#include "rtgcore/c_api.h"
+
+int main(void) {
+    rtgcore_init();
+    rtgcore_ring_buffer_t* rb = rtgcore_ring_buffer_create(4096);
+    const uint8_t pcm[4] = {1, 2, 3, 4};
+    rtgcore_ring_buffer_write(rb, pcm, 4);
+    rtgcore_ring_buffer_destroy(rb);
+    rtgcore_shutdown();
+    return 0;
+}</code></pre>
+
+        <pre class="code-panel" id="tab-cpp"><code>#include "rtgcore/ring_buffer.hpp"
+#include "rtgcore/audio_processor.hpp"
+
+int main() {
+    rtgcore::RingBuffer rb(4096);
+    std::int16_t in[2] = {1000, -1000}, out[2] = {};
+    rtgcore::scale_pcm16_volume(in, out, 2, 50);
+    return 0;
+}</code></pre>
+
+        <pre class="code-panel" id="tab-nodejs"><code>import { RingBuffer, RoomManager, scalePcm16Volume, version } from "./bindings/nodejs/index.js";
+
+console.log("RTgCore version:", version());
+const rb = new RingBuffer(1024);
+rb.write(Buffer.from("audio-frame"));
+
+const rooms = new RoomManager();
+const room = rooms.createRoom({ ownerId: "alice", maxParticipants: 10 });
+rooms.joinRoom(room.roomId, { participantId: "bob" });</code></pre>
+      </div>
+    </section>
+
+    <section id="rooms" class="section">
+      <div class="container">
+        <h2>Room System &amp; Honest Transport Scope</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>In-Memory Room Storage</h3>
+            <p>Rooms are stored in-memory within a single process (<code>Room.storage_backend == "in-memory"</code>). They are not persisted to a database or shared across multiple servers.</p>
+          </div>
+          <div class="card">
+            <h3>Telegram WebRTC Boundary</h3>
+            <p><code>PyrogramAdapter</code> and <code>TelethonAdapter</code> handle MTProto <code>phone.*</code> signaling. Live UDP/DTLS-SRTP media packets to Telegram's SFU require wiring an external WebRTC peer (<code>libwebrtc</code>/<code>tgcalls</code>) to <code>MediaTransportProtocol</code>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="languages" class="section section-alt">
+      <div class="container">
+        <h2>Language Support Matrix</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Language / Runtime</th>
+                <th>Binding Mechanism</th>
+                <th>Status</th>
+                <th>Verified Test Suite</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Python 3.10+</td>
+                <td>C++17 extension (<code>_rtgcore</code>) + Python fallback</td>
+                <td><span class="badge ok">Verified</span></td>
+                <td><code>python3 -m unittest discover -s tests</code></td>
+              </tr>
+              <tr>
+                <td>C (C11)</td>
+                <td><code>librtgcore.so</code> + <code>c_api.h</code></td>
+                <td><span class="badge ok">Verified</span></td>
+                <td><code>native/tests/test_c_api.c</code></td>
+              </tr>
+              <tr>
+                <td>C++17</td>
+                <td><code>RTgCore</code> headers &amp; static/shared lib</td>
+                <td><span class="badge ok">Verified</span></td>
+                <td><code>native/tests/test_rtgcore.cpp</code></td>
+              </tr>
+              <tr>
+                <td>JavaScript / TypeScript (Node.js)</td>
+                <td>N-API native addon (<code>rtgcore.node</code>) + <code>index.d.ts</code></td>
+                <td><span class="badge ok">Verified</span></td>
+                <td><code>bindings/nodejs/test.mjs</code></td>
+              </tr>
+              <tr>
+                <td>Go / Rust / Java / Kotlin / C# / Swift / Dart</td>
+                <td>C ABI compatible (<code>c_api.h</code>)</td>
+                <td><span class="badge pending">Toolchain not installed in CI env</span></td>
+                <td>Pending toolchain setup</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="section">
+      <div class="container">
+        <h2>Architecture</h2>
+        <pre class="arch-box">
+┌─────────────────────────────────────────────────────────────┐
+│        Language APIs: Python (rtgcalls) | Node.js | C/C++   │
+├──────────────────────────────┬──────────────────────────────┤
+│ Telegram MTProto Adapters    │ RoomManager &amp; PlaybackSync   │
+│ Pyrogram | Telethon | Mock   │ Roles, Auth, Monotonic Sync  │
+├──────────────────────────────┴──────────────────────────────┤
+│          RTgCore C++17 Shared Engine &amp; Stable C ABI         │
+│    RingBuffer | VideoFrameBuffer | PCM16 DSP | c_api.h      │
+└──────────────────────────────┬──────────────────────────────┘
+                               ▼
+              MediaTransportProtocol (Loopback / WebRTC)</pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>RTgCalls — MIT License • <a href="https://github.com/TheAloneTeam/RTgCalls" target="_blank" rel="noopener">TheAloneTeam/RTgCalls</a></p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
