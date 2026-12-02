@@ -9,6 +9,7 @@ import sys
 from dataclasses import dataclass
 
 from rtgcalls.engine.native_engine import is_native_available
+from rtgcalls.engine.webrtc_transport import is_webrtc_available
 from rtgcalls.version import __version__
 
 
@@ -44,5 +45,5 @@ def get_capabilities(
         pyrogram_installed=importlib.util.find_spec("pyrogram") is not None,
         telethon_installed=importlib.util.find_spec("telethon") is not None,
         hydrogram_installed=importlib.util.find_spec("hydrogram") is not None,
-        live_webrtc_transport_bundled=False,
+        live_webrtc_transport_bundled=is_webrtc_available(),
     )

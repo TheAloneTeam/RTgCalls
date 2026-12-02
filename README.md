@@ -14,8 +14,11 @@
 - **Event System**: Async/sync decorators (`@calls.on_playback_ended`, `@calls.on_stream_error`, etc.) with exception isolation.
 - **Multi-Account Assistant Manager**: `MultiAccountRTgCalls` with least-loaded assignment, health checks, and secret redaction in logs.
 
+- **WebRTC Media Transport (`AiortcWebRTCTransport`, optional `rtgcalls[webrtc]`)**: Uses `aiortc` + `av` (PyAV) to exchange Telegram `phone.JoinGroupCall` `DataJSON` ICE/DTLS/SSRC parameters, negotiate DTLS-SRTP, and stream 48kHz Opus RTP audio (and receive incoming audio frames). When `aiortc` is not installed, `RTgCalls` defaults to `ExternalWebRTCTransport`, which raises `TransportError` explicitly instead of faking a live call.
+
 ### Current Limitations
-- **Live WebRTC DTLS-SRTP Media Transport**: Telegram's group call SFU requires a WebRTC/ICE/DTLS-SRTP media peer (`libwebrtc` / `tgcalls`) to exchange encrypted UDP RTP packets after `phone.JoinGroupCall` signaling. `RTgCalls` provides `LoopbackTransport` / `MockTransport` for local pipeline verification and `ExternalWebRTCTransport` as the explicit integration boundary (`MediaTransportProtocol`). Live Telegram SFU audio/video transmission requires binding a WebRTC peer backend to `MediaTransportProtocol`.
+- **Live WebRTC Video**: `AiortcWebRTCTransport` currently negotiates audio-only offers (`opus/48000/2`); calling `send_video_frame` on `AiortcWebRTCTransport` raises `TransportError`.
+- **Live Telegram Call Verification**: Unit tests and Telegram `DataJSON`/SDP round-trip tests pass without credentials; live Telegram SFU calls require authorized test credentials (`RTGCALLS_RUN_LIVE_TESTS=1`).
 - **Hydrogram**: Shares the Pyrogram-compatible adapter path via `detect_adapter()`, but has not been tested against a live Hydrogram installation.
 
 ## Architecture
@@ -51,9 +54,9 @@
 
 ```bash
 pip install rtgcalls
-# With Telegram client extras:
-pip install "rtgcalls[pyrogram]"
-pip install "rtgcalls[telethon]"
+# With Telegram client & WebRTC media transport extras:
+pip install "rtgcalls[pyrogram,webrtc]"
+pip install "rtgcalls[telethon,webrtc]"
 ```
 
 To build from source:

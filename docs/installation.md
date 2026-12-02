@@ -10,19 +10,19 @@
 ### Linux (Debian/Ubuntu)
 ```bash
 sudo apt-get update && sudo apt-get install -y ffmpeg g++ python3-dev
-pip install "rtgcalls[pyrogram]"
+pip install "rtgcalls[pyrogram,webrtc]"
 ```
 
 ### macOS
 ```bash
 brew install ffmpeg
-pip install "rtgcalls[pyrogram]"
+pip install "rtgcalls[pyrogram,webrtc]"
 ```
 
 ### Windows
 ```powershell
 choco install ffmpeg -y
-pip install "rtgcalls[pyrogram]"
+pip install "rtgcalls[pyrogram,webrtc]"
 ```
 
 If no C++17 compiler is available, `setup.py` falls back cleanly and `RTgCalls` uses `PythonMediaEngine`. Set `RTGCALLS_NO_NATIVE=1` to force pure-Python installation, or `RTGCALLS_REQUIRE_NATIVE=1` to fail if compilation fails.

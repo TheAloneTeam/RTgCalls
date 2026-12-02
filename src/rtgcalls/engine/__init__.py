@@ -8,6 +8,13 @@ from rtgcalls.engine.transport import (
     LoopbackTransport,
     MockTransport,
 )
+from rtgcalls.engine.webrtc_transport import (
+    AiortcWebRTCTransport,
+    build_sdp_answer_from_telegram,
+    extract_telegram_offer_params,
+    is_webrtc_available,
+    sdp_to_telegram_transport,
+)
 
 
 def create_media_engine(*, prefer_native: bool = True) -> MediaEngineProtocol:
@@ -18,6 +25,7 @@ def create_media_engine(*, prefer_native: bool = True) -> MediaEngineProtocol:
 
 
 __all__ = [
+    "AiortcWebRTCTransport",
     "ExternalWebRTCTransport",
     "LoopbackTransport",
     "MediaEngineProtocol",
@@ -26,6 +34,10 @@ __all__ = [
     "NativeMediaEngine",
     "PythonMediaEngine",
     "TransportSession",
+    "build_sdp_answer_from_telegram",
     "create_media_engine",
+    "extract_telegram_offer_params",
     "is_native_available",
+    "is_webrtc_available",
+    "sdp_to_telegram_transport",
 ]

@@ -11,6 +11,7 @@ from rtgcalls import (
     UnsupportedMediaError,
     collect_diagnostics,
     get_capabilities,
+    is_webrtc_available,
 )
 from rtgcalls.adapters.base import GroupCallInfo
 from rtgcalls.utils.media_probe import validate_source
@@ -39,7 +40,7 @@ class TestDiagnosticsAndReliability(unittest.IsolatedAsyncioTestCase):
     async def test_capabilities_and_diagnostics(self) -> None:
         caps = get_capabilities()
         self.assertEqual(caps.version, "0.1.0")
-        self.assertFalse(caps.live_webrtc_transport_bundled)
+        self.assertEqual(caps.live_webrtc_transport_bundled, is_webrtc_available())
 
         calls = RTgCalls(MockTelegramAdapter(), transport=MockTransport())
         await calls.start()

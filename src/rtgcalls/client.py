@@ -16,10 +16,12 @@ from rtgcalls.adapters import (
 )
 from rtgcalls.config import AudioConfig, RTgCallsConfig, VideoConfig
 from rtgcalls.engine import (
+    AiortcWebRTCTransport,
     ExternalWebRTCTransport,
     MediaEngineProtocol,
     MediaTransportProtocol,
     create_media_engine,
+    is_webrtc_available,
 )
 from rtgcalls.events import EventCallback, EventDispatcher, EventType
 from rtgcalls.exceptions import (
@@ -84,7 +86,17 @@ class RTgCalls:
         self._engine: MediaEngineProtocol = engine or create_media_engine(
             prefer_native=self._config.prefer_native
         )
-        self._transport: MediaTransportProtocol = transport or ExternalWebRTCTransport()
+        self._transport: MediaTransportProtocol
+        if transport is not None:
+            self._transport = transport
+        elif is_webrtc_available():
+            self._transport = AiortcWebRTCTransport(
+                max_audio_frames=self._config.buffer.max_audio_frames,
+                max_video_frames=self._config.buffer.max_video_frames,
+                operation_timeout_seconds=self._config.operation_timeout_seconds,
+            )
+        else:
+            self._transport = ExternalWebRTCTransport()
         self._events = EventDispatcher()
         self._rooms = RoomManager()
         self._sessions: dict[int, _CallSession] = {}

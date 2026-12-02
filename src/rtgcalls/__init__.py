@@ -19,6 +19,7 @@ from rtgcalls.config import (
 )
 from rtgcalls.diagnostics import DiagnosticsSnapshot, collect_diagnostics
 from rtgcalls.engine import (
+    AiortcWebRTCTransport,
     ExternalWebRTCTransport,
     LoopbackTransport,
     MediaEngineProtocol,
@@ -27,6 +28,7 @@ from rtgcalls.engine import (
     NativeMediaEngine,
     PythonMediaEngine,
     is_native_available,
+    is_webrtc_available,
 )
 from rtgcalls.enums import MediaBackend, TransportKind
 from rtgcalls.events import EventType
@@ -74,6 +76,7 @@ from rtgcalls.version import __version__
 __all__ = [
     "ROLE_DEFAULT_PERMISSIONS",
     "AdapterError",
+    "AiortcWebRTCTransport",
     "AudioConfig",
     "BufferConfig",
     "CallAlreadyExistsError",
@@ -136,4 +139,5 @@ __all__ = [
     "collect_diagnostics",
     "get_capabilities",
     "is_native_available",
+    "is_webrtc_available",
 ]
