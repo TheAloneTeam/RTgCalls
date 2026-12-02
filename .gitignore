@@ -42,3 +42,6 @@ Thumbs.db
 
 # Node.js native build artifacts
 bindings/nodejs/build/
+
+# Native Makefile build output
+native/build/

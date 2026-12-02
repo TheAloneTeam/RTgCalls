@@ -1,0 +1,7 @@
+name: rtgcalls
+version: 0.1.0
+description: Dart FFI bindings for RTgCalls / RTgCore
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+dependencies:
+  ffi: ^2.1.0

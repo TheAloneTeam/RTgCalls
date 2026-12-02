@@ -199,10 +199,34 @@ rooms.joinRoom(room.roomId, { participantId: "bob" });</code></pre>
                 <td><code>bindings/nodejs/test.mjs</code></td>
               </tr>
               <tr>
-                <td>Go / Rust / Java / Kotlin / C# / Swift / Dart</td>
-                <td>Native C ABI (<code>c_api.h</code>, ABI v1)</td>
-                <td><span class="badge pending">C ABI Ready (Planned Bindings)</span></td>
-                <td>Target <code>librtgcore.so</code> via cgo / FFI / JNI / P/Invoke</td>
+                <td>Go (cgo)</td>
+                <td><code>bindings/go</code> (<code>rtgcalls.go</code>)</td>
+                <td><span class="badge ok">CI Workflow</span></td>
+                <td><code>cd bindings/go &amp;&amp; go test -v ./...</code></td>
+              </tr>
+              <tr>
+                <td>Rust (FFI)</td>
+                <td><code>bindings/rust</code> (<code>Cargo.toml</code>)</td>
+                <td><span class="badge ok">CI Workflow</span></td>
+                <td><code>cd bindings/rust &amp;&amp; cargo test</code></td>
+              </tr>
+              <tr>
+                <td>Java / Kotlin (JNI)</td>
+                <td><code>bindings/java</code> (<code>RTgCore.java</code>)</td>
+                <td><span class="badge ok">CI Workflow</span></td>
+                <td><code>javac</code> + <code>librtgcore_jni.so</code></td>
+              </tr>
+              <tr>
+                <td>C# (.NET 8 P/Invoke)</td>
+                <td><code>bindings/csharp</code> (<code>RTgCalls.csproj</code>)</td>
+                <td><span class="badge ok">CI Workflow</span></td>
+                <td><code>dotnet run --project bindings/csharp</code></td>
+              </tr>
+              <tr>
+                <td>Ruby / Dart / Lua</td>
+                <td><code>bindings/{ruby,dart,lua}</code> (Fiddle / FFI)</td>
+                <td><span class="badge pending">FFI Ready</span></td>
+                <td>Targets <code>librtgcore.so</code> (ABI v1)</td>
               </tr>
             </tbody>
           </table>

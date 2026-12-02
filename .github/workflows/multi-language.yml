@@ -1,0 +1,62 @@
+name: Multi-Language Bindings CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  multi-language:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build & test RTgCore (C & C++)
+        run: make -C native test
+
+      - name: Test Python
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
+
+      - name: Build & test Node.js N-API
+        run: |
+          mkdir -p bindings/nodejs/build
+          npm --prefix bindings/nodejs run build
+          npm --prefix bindings/nodejs test
+
+      - name: Setup Go & test Go cgo binding
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Run Go tests
+        run: cd bindings/go && go test -v ./...
+
+      - name: Setup Rust & test Rust FFI binding
+        uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust tests
+        run: cd bindings/rust && cargo test
+
+      - name: Setup Java & test JNI binding
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+      - name: Build & run Java JNI test
+        run: |
+          mkdir -p bindings/java/out
+          javac -d bindings/java/out bindings/java/src/main/java/io/github/thealoneteam/rtgcalls/RTgCore.java
+          g++ -std=c++17 -O3 -shared -fPIC \
+            -I"${JAVA_HOME}/include" -I"${JAVA_HOME}/include/linux" -Inative/include \
+            bindings/java/native/rtgcore_jni.cpp -Lnative/build -lrtgcore -Wl,-rpath,'$ORIGIN/../../../native/build' \
+            -o native/build/librtgcore_jni.so
+          java -Djava.library.path=native/build -cp bindings/java/out io.github.thealoneteam.rtgcalls.RTgCore
+
+      - name: Setup .NET & test C# P/Invoke binding
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Run C# P/Invoke test
+        run: LD_LIBRARY_PATH=$PWD/native/build dotnet run --project bindings/csharp/RTgCalls.csproj
+
+      - name: Run Ruby Fiddle test
+        run: ruby bindings/ruby/rtgcore_test.rb
