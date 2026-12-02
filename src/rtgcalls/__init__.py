@@ -72,6 +72,7 @@ from rtgcalls.stream import MediaQueue, MediaTrack
 from rtgcalls.version import __version__
 
 __all__ = [
+    "ROLE_DEFAULT_PERMISSIONS",
     "AdapterError",
     "AudioConfig",
     "BufferConfig",
@@ -105,7 +106,6 @@ __all__ = [
     "PlaybackSyncState",
     "PyrogramAdapter",
     "PythonMediaEngine",
-    "ROLE_DEFAULT_PERMISSIONS",
     "RTgCalls",
     "RTgCallsConfig",
     "RTgCallsError",
