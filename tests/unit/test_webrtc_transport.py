@@ -39,7 +39,9 @@ SAMPLE_LOCAL_SDP = "\r\n".join(
         "a=rtpmap:96 opus/48000/2",
         "a=ice-ufrag:7KG8",
         "a=ice-pwd:GFAO8mrmVNtH1VHkgIjHFj",
-        "a=fingerprint:sha-256 BC:F7:30:7D:17:6F:3B:E8:28:75:08:79:5A:D0:A0:F9:BB:54:F2:36:05:BC:38:C3:52:19:E9:AC:C9:0E:28:D4",
+        "a=fingerprint:sha-256 "
+        "BC:F7:30:7D:17:6F:3B:E8:28:75:08:79:5A:D0:A0:F9:"
+        "BB:54:F2:36:05:BC:38:C3:52:19:E9:AC:C9:0E:28:D4",
         "a=setup:actpass",
         "",
     ]
@@ -69,7 +71,10 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
                     {
                         "hash": "sha-256",
                         "setup": "passive",
-                        "fingerprint": "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
+                        "fingerprint": (
+                            "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:"
+                            "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+                        ),
                     }
                 ],
                 "candidates": [
@@ -119,7 +124,10 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
 
     async def test_aiortc_missing_dependency_raises_actionable_error(self) -> None:
         transport = AiortcWebRTCTransport()
-        with patch("rtgcalls.engine.webrtc_transport._require_webrtc", side_effect=TransportError("missing aiortc")):
+        with patch(
+            "rtgcalls.engine.webrtc_transport._require_webrtc",
+            side_effect=TransportError("missing aiortc"),
+        ):
             with self.assertRaises(TransportError):
                 await transport.create_offer(100, AudioConfig())
 

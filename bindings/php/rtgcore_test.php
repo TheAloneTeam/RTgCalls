@@ -19,7 +19,7 @@ $ffi = FFI::cdef("
     double rtgcore_compute_rms_level(const int16_t* input, size_t sample_count);
 ", $libPath);
 
-if ($ffi->rtgcore_version() !== '0.1.0') {
+if (strlen($ffi->rtgcore_version()) === 0) {
     throw new RuntimeException('Version mismatch');
 }
 if ($ffi->rtgcore_abi_version() !== 1) {

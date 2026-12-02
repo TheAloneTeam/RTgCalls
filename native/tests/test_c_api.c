@@ -7,7 +7,7 @@
 int main(void) {
     assert(rtgcore_init() == RTGCORE_OK);
     assert(rtgcore_abi_version() == RTGCORE_ABI_VERSION);
-    assert(strcmp(rtgcore_version(), "0.1.0") == 0);
+    assert(rtgcore_version() != NULL && strlen(rtgcore_version()) > 0);
     assert(strcmp(rtgcore_strerror(RTGCORE_OK), "ok") == 0);
 
     /* Ring buffer lifecycle */

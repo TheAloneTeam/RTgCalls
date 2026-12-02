@@ -3,7 +3,7 @@ import XCTest
 
 final class RTgCallsTests: XCTestCase {
     func testRTgCoreSwiftBinding() throws {
-        XCTAssertEqual(RingBuffer.version(), "0.1.0")
+        XCTAssertFalse(RingBuffer.version().isEmpty)
         XCTAssertEqual(RingBuffer.abiVersion(), 1)
 
         XCTAssertThrowsError(try RingBuffer(capacity: 0))

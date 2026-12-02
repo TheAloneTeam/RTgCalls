@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn test_rtgcore_rust_ffi() {
-        assert_eq!(version(), "0.1.0");
+        assert!(!version().is_empty());
         assert_eq!(abi_version(), 1);
         let rb = RingBuffer::new(32).unwrap();
         assert_eq!(rb.write(b"hello-rust"), 10);

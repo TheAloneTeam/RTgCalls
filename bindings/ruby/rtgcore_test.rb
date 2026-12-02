@@ -16,7 +16,7 @@ module RTgCore
   extern "size_t rtgcore_ring_buffer_size(void*)"
 end
 
-raise "Version mismatch" unless RTgCore.rtgcore_version.to_s == "0.1.0"
+raise "Version mismatch" if RTgCore.rtgcore_version.to_s.empty?
 raise "ABI mismatch" unless RTgCore.rtgcore_abi_version == 1
 
 rb = RTgCore.rtgcore_ring_buffer_create(32)

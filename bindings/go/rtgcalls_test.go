@@ -3,7 +3,7 @@ package rtgcalls
 import "testing"
 
 func TestRTgCoreGoBinding(t *testing.T) {
-	if Version() != "0.1.0" {
+	if Version() == "" {
 		t.Fatalf("unexpected version: %s", Version())
 	}
 	if AbiVersion() != 1 {

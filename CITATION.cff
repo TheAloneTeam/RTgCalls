@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use RTgCalls in your software or research, please cite it as below."
 title: "RTgCalls"
-version: "0.1.4"
+version: "0.1.5"
 license: MIT
 repository-code: "https://github.com/TheAloneTeam/RTgCalls"
 authors:

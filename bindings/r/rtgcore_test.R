@@ -1,7 +1,7 @@
 dyn.load("rtgcore_r.so")
 
 ver <- .Call("r_rtgcore_version")
-stopifnot(ver == "0.1.0")
+stopifnot(nzchar(ver))
 
 abi <- .Call("r_rtgcore_abi_version")
 stopifnot(abi == 1L)

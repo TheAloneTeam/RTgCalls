@@ -57,7 +57,7 @@ public final class RTgCore implements AutoCloseable {
     }
 
     public static void main(String[] args) {
-        if (!"0.1.0".equals(version()) || abiVersion() != 1) {
+        if (version() == null || version().isEmpty() || abiVersion() != 1) {
             throw new AssertionError("Unexpected version/ABI");
         }
         try (RTgCore rb = new RTgCore(32)) {

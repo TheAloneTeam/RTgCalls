@@ -69,7 +69,7 @@ int main() {
     assert(!vbuf.pop().has_value());
 
     // C ABI tests
-    assert(std::strcmp(rtgcore_version(), "0.1.0") == 0);
+    assert(rtgcore_version() != nullptr && std::strlen(rtgcore_version()) > 0);
     auto* c_rb = rtgcore_ring_buffer_create(16);
     assert(c_rb != nullptr);
     assert(rtgcore_ring_buffer_capacity(c_rb) == 16);

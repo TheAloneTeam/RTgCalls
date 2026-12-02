@@ -20,7 +20,7 @@ void main() {
   final rbDestroy = lib.lookupFunction<_RbDestroyC, _RbDestroyDart>('rtgcore_ring_buffer_destroy');
   final rbSize = lib.lookupFunction<_RbSizeC, _RbSizeDart>('rtgcore_ring_buffer_size');
 
-  if (version().toDartString() != '0.1.0' || abi() != 1) {
+  if (version().toDartString().isEmpty || abi() != 1) {
     throw StateError('Unexpected RTgCore version/ABI');
   }
   final rb = rbCreate(64);

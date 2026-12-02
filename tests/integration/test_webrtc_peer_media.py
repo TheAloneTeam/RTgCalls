@@ -13,7 +13,12 @@ from rtgcalls import AiortcWebRTCTransport, AudioConfig, TransportError, is_webr
 from rtgcalls.engine import sdp_to_telegram_transport
 
 
-def _generate_sine_pcm16(freq_hz: float = 440.0, sample_rate: int = 48000, channels: int = 2, ms: int = 20) -> bytes:
+def _generate_sine_pcm16(
+    freq_hz: float = 440.0,
+    sample_rate: int = 48000,
+    channels: int = 2,
+    ms: int = 20,
+) -> bytes:
     samples = (sample_rate * ms) // 1000
     out = bytearray()
     for i in range(samples):

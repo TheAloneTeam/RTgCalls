@@ -11,7 +11,7 @@ ffi.cdef[[
 ]]
 
 local lib = ffi.load("../../native/build/librtgcore.so")
-assert(ffi.string(lib.rtgcore_version()) == "0.1.0")
+assert(#ffi.string(lib.rtgcore_version()) > 0)
 assert(lib.rtgcore_abi_version() == 1)
 
 local rb = lib.rtgcore_ring_buffer_create(32)

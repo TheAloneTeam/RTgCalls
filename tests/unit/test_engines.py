@@ -40,9 +40,11 @@ class TestMediaEngines(unittest.TestCase):
 
     @unittest.skipUnless(is_native_available(), "RTgCore C++ extension not compiled")
     def test_native_engine(self) -> None:
+        from rtgcalls.version import __version__
+
         engine = NativeMediaEngine()
         self.assertEqual(engine.backend_name, "native")
-        self.assertEqual(engine.version, "0.1.0")
+        self.assertEqual(engine.version, __version__)
         self._verify_engine(engine)
 
         rb = engine.create_ring_buffer(8)

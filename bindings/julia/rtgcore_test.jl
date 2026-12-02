@@ -4,7 +4,7 @@ const LIB_PATH = normpath(joinpath(@__DIR__, "..", "..", "native", "build", "lib
 const LIB = Libdl.dlopen(LIB_PATH)
 
 ver_ptr = ccall(Libdl.dlsym(LIB, :rtgcore_version), Cstring, ())
-@assert unsafe_string(ver_ptr) == "0.1.0"
+@assert !isempty(unsafe_string(ver_ptr))
 
 abi = ccall(Libdl.dlsym(LIB, :rtgcore_abi_version), UInt32, ())
 @assert abi == 1

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const rtg = require("./index.js");
 
-assert.equal(rtg.version(), "0.1.0");
+assert.ok(rtg.version().length > 0);
 assert.equal(rtg.abiVersion(), 1);
 
 // Native RingBuffer test

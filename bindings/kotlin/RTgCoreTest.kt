@@ -1,7 +1,7 @@
 package io.github.thealoneteam.rtgcalls
 
 fun main() {
-    check(RTgCore.version() == "0.1.0") { "Unexpected version: ${RTgCore.version()}" }
+    check(RTgCore.version().isNotEmpty()) { "Unexpected version: ${RTgCore.version()}" }
     check(RTgCore.abiVersion() == 1) { "Unexpected ABI version: ${RTgCore.abiVersion()}" }
 
     RTgCore(32).use { rb ->

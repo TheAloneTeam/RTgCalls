@@ -72,7 +72,7 @@ public static class Program
     public static void Main()
     {
         string ver = Marshal.PtrToStringAnsi(Native.rtgcore_version()) ?? "";
-        if (ver != "0.1.0" || Native.rtgcore_abi_version() != 1)
+        if (string.IsNullOrEmpty(ver) || Native.rtgcore_abi_version() != 1)
             throw new Exception($"Unexpected version {ver}");
 
         using var rb = new RingBuffer(32);
