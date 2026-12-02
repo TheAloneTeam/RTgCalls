@@ -15,8 +15,21 @@ jobs:
       - name: Build & test RTgCore (C & C++)
         run: make -C native test
 
+      - name: Setup Python & dependencies
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install Python optional dependencies & native extension
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[pyrogram,telethon]"
+
       - name: Test Python
-        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
+        run: python -m unittest discover -s tests -v
 
       - name: Build & test Node.js N-API
         run: |
