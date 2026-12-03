@@ -25,6 +25,7 @@ class TelethonAdapter(TelegramAdapter):
         self._started_by_us = False
         self._raw_handler: Any = None
         self._participant_callback: ParticipantCallback | None = None
+        self._join_as_peers: dict[int, Any] = {}
 
     @property
     def name(self) -> str:
@@ -165,6 +166,7 @@ class TelethonAdapter(TelegramAdapter):
             if join_as is not None
             else types.InputPeerSelf()
         )
+        self._join_as_peers[chat_id] = join_as_peer
         input_call = types.InputGroupCall(id=call.call_id, access_hash=call.access_hash)
         updates = await self._client(
             functions.phone.JoinGroupCallRequest(
@@ -175,18 +177,41 @@ class TelethonAdapter(TelegramAdapter):
                 video_stopped=video_stopped,
             )
         )
+        connection_data: str | None = None
+        should_unmute = False
         for upd in getattr(updates, "updates", ()):
             if isinstance(upd, types.UpdateGroupCallConnection):
-                return str(upd.params.data)
-        raise AdapterError(
-            "Telegram JoinGroupCall did not return UpdateGroupCallConnection transport parameters."
-        )
+                connection_data = str(upd.params.data)
+            elif isinstance(upd, types.UpdateGroupCallParticipants) and not muted:
+                for p in getattr(upd, "participants", ()):
+                    if (
+                        getattr(p, "is_self", False)
+                        and getattr(p, "muted", False)
+                        and getattr(p, "can_self_unmute", False)
+                    ):
+                        should_unmute = True
+
+        if connection_data is None:
+            raise AdapterError(
+                "Telegram JoinGroupCall did not return UpdateGroupCallConnection transport parameters."
+            )
+
+        if should_unmute:
+            await self._client(
+                functions.phone.EditGroupCallParticipantRequest(
+                    call=input_call,
+                    participant=join_as_peer,
+                    muted=False,
+                )
+            )
+        return connection_data
 
     async def leave_group_call(
         self, chat_id: int, call: GroupCallInfo, *, source: int = 0
     ) -> None:
         from telethon.tl import functions, types
 
+        self._join_as_peers.pop(chat_id, None)
         await self._client(
             functions.phone.LeaveGroupCallRequest(
                 call=types.InputGroupCall(id=call.call_id, access_hash=call.access_hash),
@@ -199,10 +224,11 @@ class TelethonAdapter(TelegramAdapter):
     ) -> None:
         from telethon.tl import functions, types
 
+        participant = self._join_as_peers.get(chat_id, types.InputPeerSelf())
         await self._client(
             functions.phone.EditGroupCallParticipantRequest(
                 call=types.InputGroupCall(id=call.call_id, access_hash=call.access_hash),
-                participant=types.InputPeerSelf(),
+                participant=participant,
                 muted=muted,
             )
         )
@@ -212,10 +238,11 @@ class TelethonAdapter(TelegramAdapter):
     ) -> None:
         from telethon.tl import functions, types
 
+        participant = self._join_as_peers.get(chat_id, types.InputPeerSelf())
         await self._client(
             functions.phone.EditGroupCallParticipantRequest(
                 call=types.InputGroupCall(id=call.call_id, access_hash=call.access_hash),
-                participant=types.InputPeerSelf(),
+                participant=participant,
                 video_stopped=video_stopped,
             )
         )

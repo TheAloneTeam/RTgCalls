@@ -76,13 +76,13 @@ def extract_telegram_offer_params(sdp: str) -> dict[str, Any]:
             rest = line.split(":", 1)[1].strip()
             parts = rest.split(None, 1)
             if len(parts) == 2 and parts[0].lower() == "sha-256":
-                fingerprints.append(
-                    {
-                        "hash": parts[0].lower(),
-                        "setup": "active",
-                        "fingerprint": parts[1].strip(),
-                    }
-                )
+                fp_entry = {
+                    "hash": parts[0].lower(),
+                    "setup": "active",
+                    "fingerprint": parts[1].strip(),
+                }
+                if fp_entry not in fingerprints:
+                    fingerprints.append(fp_entry)
         elif line.startswith("a=ssrc:"):
             match = re.match(r"^a=ssrc:(\d+)\b", line)
             if match:
@@ -386,6 +386,7 @@ def build_sdp_answer_from_telegram(local_sdp: str, answer_data_json: str) -> str
         "o=- 0 2 IN IP4 127.0.0.1",
         "s=-",
         "t=0 0",
+        "a=ice-lite",
         f"a=group:BUNDLE {' '.join(mids)}",
         "a=msid-semantic:WMS *",
     ]
@@ -466,6 +467,7 @@ class _WebRTCSession:
     video_track: Any | None
     local_sdp: str
     offer_json: str
+    ssrc: int = 0
     remote_sdp: str = ""
     connected: bool = False
     audio_frames_sent: int = 0
@@ -476,7 +478,9 @@ class _WebRTCSession:
     video_frames_received: int = 0
     dropped_audio_frames: int = 0
     dropped_video_frames: int = 0
+    last_error: str | None = None
     connected_event: asyncio.Event = field(default_factory=asyncio.Event)
+    failed_event: asyncio.Event = field(default_factory=asyncio.Event)
     incoming_audio: deque[bytes] = field(default_factory=lambda: deque(maxlen=100))
     receiver_tasks: list[asyncio.Task[None]] = field(default_factory=list)
 
@@ -515,10 +519,28 @@ class AiortcWebRTCTransport:
         session = self._sessions.get(chat_id)
         if session is None:
             return {}
+        dtls_state = "unknown"
+        audio_sender_ready = False
+        get_senders = getattr(session.pc, "getSenders", None)
+        if callable(get_senders):
+            for sender in get_senders():
+                track = getattr(sender, "track", None)
+                if getattr(track, "kind", None) == "audio":
+                    dtls_transport = getattr(sender, "transport", None)
+                    dtls_state = str(getattr(dtls_transport, "state", "unknown"))
+                    audio_sender_ready = dtls_state == "connected"
+                    break
+        audio_queue = getattr(session.audio_track, "queue", None)
         return {
             "connected": session.connected,
+            "ssrc": session.ssrc,
             "connection_state": str(getattr(session.pc, "connectionState", "unknown")),
             "ice_connection_state": str(getattr(session.pc, "iceConnectionState", "unknown")),
+            "ice_gathering_state": str(getattr(session.pc, "iceGatheringState", "unknown")),
+            "dtls_state": dtls_state,
+            "audio_sender_ready": audio_sender_ready,
+            "audio_frames_queued": audio_queue.qsize() if audio_queue is not None else 0,
+            "audio_frames_transmitted": int(getattr(session.audio_track, "frames_emitted", 0)),
             "audio_frames_sent": session.audio_frames_sent,
             "video_frames_sent": session.video_frames_sent,
             "audio_bytes_sent": session.audio_bytes_sent,
@@ -527,7 +549,13 @@ class AiortcWebRTCTransport:
             "video_frames_received": session.video_frames_received,
             "dropped_audio_frames": session.dropped_audio_frames,
             "dropped_video_frames": session.dropped_video_frames,
+            "last_transport_error": session.last_error,
         }
+
+    def get_session_ssrc(self, chat_id: int) -> int:
+        """Return the primary signed int32 SSRC for `chat_id`, or 0 if not found."""
+        session = self._sessions.get(chat_id)
+        return session.ssrc if session is not None else 0
 
     def has_video_session(self, chat_id: int) -> bool:
         """Return True if `chat_id` has an active negotiated video track."""
@@ -609,6 +637,7 @@ class AiortcWebRTCTransport:
             video_track=video_track,
             local_sdp=local_sdp,
             offer_json=offer_json,
+            ssrc=int(params["ssrc"]),
             incoming_audio=deque(maxlen=self._max_audio_frames),
         )
         self._install_pc_callbacks(session, av)
@@ -624,10 +653,15 @@ class AiortcWebRTCTransport:
             state = str(getattr(pc, "connectionState", "unknown"))
             if state == "connected":
                 session.connected = True
+                session.failed_event.clear()
                 session.connected_event.set()
             elif state in {"failed", "closed", "disconnected"}:
                 session.connected = False
                 session.connected_event.clear()
+                if state in {"failed", "closed"}:
+                    session.failed_event.set()
+                if state in {"failed", "disconnected"}:
+                    logger.warning("WebRTC connectionState for chat_id=%s -> %s", chat_id, state)
             logger.debug("WebRTC connectionState for chat_id=%s -> %s", chat_id, state)
             if self._on_connection_state_change is not None:
                 res = self._on_connection_state_change(chat_id, state)
@@ -686,15 +720,31 @@ class AiortcWebRTCTransport:
         session = self._sessions.get(chat_id)
         if session is None:
             raise TransportError(f"No WebRTC session found for chat_id={chat_id}.")
-        if str(getattr(session.pc, "connectionState", "")) == "connected":
+        conn_state = str(getattr(session.pc, "connectionState", ""))
+        if conn_state == "connected":
             session.connected_event.set()
             return True
-        wait_timeout = self._timeout if timeout is None else timeout
-        try:
-            await asyncio.wait_for(session.connected_event.wait(), timeout=wait_timeout)
-            return True
-        except asyncio.TimeoutError:
+        if conn_state in {"failed", "closed"}:
             return False
+        wait_timeout = self._timeout if timeout is None else timeout
+        conn_task = asyncio.create_task(session.connected_event.wait())
+        fail_task = asyncio.create_task(session.failed_event.wait())
+        try:
+            done, pending = await asyncio.wait(
+                {conn_task, fail_task},
+                timeout=wait_timeout,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            return conn_task in done and session.connected_event.is_set()
+        except Exception:
+            for task in (conn_task, fail_task):
+                if not task.done():
+                    task.cancel()
+            raise
 
     async def set_answer(self, chat_id: int, answer_data_json: str) -> None:
         """Apply Telegram's `UpdateGroupCallConnection` DataJSON answer to the peer connection."""
@@ -715,6 +765,7 @@ class AiortcWebRTCTransport:
             # Mark ready for media queuing; ICE/DTLS completes asynchronously on the loop.
             session.connected = True
         except Exception as exc:
+            session.last_error = str(exc)
             raise TransportError(
                 f"Failed applying WebRTC remote answer for chat_id={chat_id}: {exc}"
             ) from exc
@@ -799,6 +850,7 @@ def _make_audio_track_class(aiortc: Any, av: Any) -> type[Any]:
             self._frame_duration = frame_duration_ms / 1000.0
             self._pts = 0
             self._start_time: float | None = None
+            self.frames_emitted = 0
             self.queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=max_queue_size)
 
         async def recv(self) -> Any:
@@ -818,6 +870,7 @@ def _make_audio_track_class(aiortc: Any, av: Any) -> type[Any]:
             )
             try:
                 pcm_bytes = await asyncio.wait_for(self.queue.get(), timeout=grace_timeout)
+                self.frames_emitted += 1
             except asyncio.TimeoutError:
                 pcm_bytes = b"\x00" * self._frame_bytes
 

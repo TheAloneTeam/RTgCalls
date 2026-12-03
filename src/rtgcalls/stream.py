@@ -102,9 +102,15 @@ class CallStreamController:
         self._volume = 100
         self._speed = 1.0
         self._stop_requested = False
+        self._audio_frames_produced = 0
         self._audio_frames_sent = 0
         self._video_frames_sent = 0
         self._audio_clock_start: float | None = None
+        self._playback_started_at: float | None = None
+        self._last_frame_at: float | None = None
+        self._termination_reason: str | None = None
+        self._last_error: str | None = None
+        self._cleanup_completed = True
 
     @property
     def current_track(self) -> MediaTrack | None:
@@ -131,10 +137,17 @@ class CallStreamController:
             "volume": self._volume,
             "speed": self._speed,
             "paused": self._paused,
+            "audio_source_running": self._audio_stream is not None and self._audio_stream.is_running,
+            "audio_frames_produced": self._audio_frames_produced,
             "audio_frames_sent": self._audio_frames_sent,
             "video_frames_sent": self._video_frames_sent,
             "position_seconds": round(self.position_seconds, 3),
             "engine_backend": self._engine.backend_name,
+            "playback_started_at": self._playback_started_at,
+            "last_frame_at": self._last_frame_at,
+            "termination_reason": self._termination_reason,
+            "last_error": self._last_error,
+            "cleanup_completed": self._cleanup_completed,
         }
 
     def set_volume(self, volume: int) -> None:
@@ -151,9 +164,15 @@ class CallStreamController:
         self._current_track = track
         self._volume = track.volume
         self._speed = track.speed
+        self._audio_frames_produced = 0
         self._audio_frames_sent = 0
         self._video_frames_sent = 0
         self._audio_clock_start = None
+        self._playback_started_at = time.time()
+        self._last_frame_at = None
+        self._termination_reason = None
+        self._last_error = None
+        self._cleanup_completed = False
 
         self._audio_stream = AudioStream(
             track.source,
@@ -265,6 +284,9 @@ class CallStreamController:
             if had_video and self._on_video_state is not None:
                 with contextlib.suppress(Exception):
                     await self._on_video_state(self.chat_id, False)
+        if self._termination_reason is None:
+            self._termination_reason = "stopped"
+        self._cleanup_completed = True
 
     async def _audio_pump_loop(self, track: MediaTrack) -> None:
         assert self._audio_stream is not None
@@ -281,13 +303,16 @@ class CallStreamController:
 
                 frame = await self._audio_stream.read_frame()
                 if frame is None:
+                    self._termination_reason = "eof"
                     break
+                self._audio_frames_produced += 1
 
                 if self._volume != 100:
                     frame = self._engine.scale_pcm_volume(frame, self._volume)
 
                 await self._transport.send_audio_frame(self.chat_id, frame, track.audio_config)
                 self._audio_frames_sent += 1
+                self._last_frame_at = time.time()
                 paced_frames += 1
 
                 if self._audio_clock_start is None:
@@ -302,8 +327,11 @@ class CallStreamController:
             if not self._stop_requested and self._on_track_ended is not None:
                 await self._on_track_ended(self.chat_id, track)
         except asyncio.CancelledError:
+            self._termination_reason = "cancelled"
             raise
         except Exception as exc:
+            self._termination_reason = "error"
+            self._last_error = str(exc)
             logger.exception("Audio pump error in chat %s", self.chat_id)
             if not self._stop_requested and self._on_stream_error is not None:
                 await self._on_stream_error(self.chat_id, exc)

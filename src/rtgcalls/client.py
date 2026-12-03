@@ -31,6 +31,7 @@ from rtgcalls.exceptions import (
     GroupCallNotFoundError,
     InvalidArgumentError,
     InvalidStateError,
+    TransportError,
 )
 from rtgcalls.rooms import (
     PlaybackSyncState,
@@ -63,6 +64,7 @@ class _CallSession:
     reconnect_attempts: int = 0
     has_video: bool = False
     video_stopped: bool = True
+    muted: bool = False
 
 
 def _validate_chat_id(chat_id: Any) -> int:
@@ -137,11 +139,61 @@ class RTgCalls:
         """Return diagnostic stats for an active call."""
         cid = _validate_chat_id(chat_id)
         sess = self._require_session(cid)
-        stats = sess.controller.stats
+        stats: dict[str, Any] = dict(sess.controller.stats)
         stats["state"] = sess.state_machine.state.value
+        stats["muted"] = sess.muted
         stats["queued_tracks"] = len(sess.queue)
         stats["reconnect_attempts"] = sess.reconnect_attempts
+        transport_stats_fn = getattr(self._transport, "get_session_stats", None)
+        if callable(transport_stats_fn):
+            t_stats = transport_stats_fn(cid)
+            if isinstance(t_stats, dict) and t_stats:
+                stats["transport"] = t_stats
         return stats
+
+    def diagnose_audio_path(
+        self, chat_id: int, *, remote_confirmed: bool = False
+    ) -> dict[str, Any]:
+        """Classify the current audio pipeline stage to pinpoint silent-audio causes."""
+        stats = self.get_stats(chat_id)
+        transport = stats.get("transport") if isinstance(stats.get("transport"), dict) else {}
+        produced = int(stats.get("audio_frames_produced", 0) or 0)
+        sent = int(stats.get("audio_frames_sent", 0) or 0)
+        transmitted = int(
+            transport.get("audio_frames_transmitted", transport.get("audio_frames_sent", sent))
+            or 0
+        )
+        conn_state = str(transport.get("connection_state", "unknown"))
+        last_error = stats.get("last_error") or transport.get("last_transport_error")
+
+        if remote_confirmed and transmitted > 0:
+            stage = "remote_playback_confirmed"
+        elif stats.get("muted"):
+            stage = "muted_in_call"
+        elif conn_state in {"failed", "closed", "disconnected"}:
+            stage = "transport_disconnected"
+        elif produced == 0:
+            stage = "joined_no_frames_produced"
+        elif produced > 0 and sent == 0:
+            stage = "frames_produced_encoding_or_engine_failed"
+        elif sent > 0 and transmitted == 0:
+            stage = "frames_accepted_not_transmitted"
+        else:
+            stage = "outgoing_media_observed_remote_unverified"
+
+        return {
+            "chat_id": chat_id,
+            "stage": stage,
+            "call_state": stats.get("state"),
+            "muted": stats.get("muted", False),
+            "audio_frames_produced": produced,
+            "audio_frames_sent": sent,
+            "audio_frames_transmitted": transmitted,
+            "connection_state": conn_state,
+            "ice_connection_state": transport.get("ice_connection_state", "unknown"),
+            "dtls_state": transport.get("dtls_state", "unknown"),
+            "last_error": last_error,
+        }
 
     def get_queue(self, chat_id: int) -> tuple[MediaTrack, ...]:
         """Return queued tracks for `chat_id`."""
@@ -312,6 +364,7 @@ class RTgCalls:
             controller=controller,
             has_video=effective_video is not None and effective_video.enabled,
             video_stopped=video_stopped,
+            muted=muted,
         )
         self._sessions[cid] = session
 
@@ -342,6 +395,25 @@ class RTgCalls:
                 timeout=self._config.operation_timeout_seconds,
             )
             await self._transport.set_answer(cid, answer_json)
+            wait_fn = getattr(self._transport, "wait_connected", None)
+            if callable(wait_fn):
+                connected = await wait_fn(
+                    cid, timeout=min(self._config.operation_timeout_seconds, 10.0)
+                )
+                if not connected:
+                    stats_fn = getattr(self._transport, "get_session_stats", None)
+                    stats = stats_fn(cid) if callable(stats_fn) else {}
+                    conn_state = stats.get("connection_state", "unknown")
+                    if conn_state == "failed":
+                        raise TransportError(
+                            f"WebRTC ICE/DTLS connection failed for chat_id={cid}."
+                        )
+                    logger.warning(
+                        "WebRTC connection for chat_id=%s did not reach 'connected' within timeout "
+                        "(state=%s); continuing.",
+                        cid,
+                        conn_state,
+                    )
 
             session.call_info = call_info
             self._call_id_to_chat_id[call_info.call_id] = cid
@@ -371,9 +443,13 @@ class RTgCalls:
                 await session.controller.stop()
                 session.queue.clear()
                 if session.call_info is not None:
+                    ssrc_fn = getattr(self._transport, "get_session_ssrc", None)
+                    source = int(ssrc_fn(cid)) if callable(ssrc_fn) else 0
                     with contextlib.suppress(Exception):
                         await asyncio.wait_for(
-                            self._adapter.leave_group_call(cid, session.call_info),
+                            self._adapter.leave_group_call(
+                                cid, session.call_info, source=source
+                            ),
                             timeout=self._config.operation_timeout_seconds,
                         )
                     self._call_id_to_chat_id.pop(session.call_info.call_id, None)
@@ -436,6 +512,9 @@ class RTgCalls:
                 join_as=join_as,
                 muted=muted,
             )
+            if not muted and session.muted and session.call_info is not None:
+                await self._adapter.set_self_muted(cid, session.call_info, muted=False)
+                session.muted = False
 
             track = MediaTrack(
                 source=validated_source,
@@ -578,6 +657,7 @@ class RTgCalls:
         if session.call_info is None:
             raise CallNotFoundError(f"No active group call info for chat_id={cid}.")
         await self._adapter.set_self_muted(cid, session.call_info, muted=True)
+        session.muted = True
 
     async def unmute(self, chat_id: int) -> None:
         """Unmute self in the active Telegram group call."""
@@ -587,6 +667,7 @@ class RTgCalls:
         if session.call_info is None:
             raise CallNotFoundError(f"No active group call info for chat_id={cid}.")
         await self._adapter.set_self_muted(cid, session.call_info, muted=False)
+        session.muted = False
 
     async def seek(self, chat_id: int, position_seconds: float) -> None:
         """Seek the current track to `position_seconds`."""
@@ -929,6 +1010,25 @@ class RTgCalls:
                 timeout=self._config.operation_timeout_seconds,
             )
             await self._transport.set_answer(cid, answer_json)
+            wait_fn = getattr(self._transport, "wait_connected", None)
+            if callable(wait_fn):
+                connected = await wait_fn(
+                    cid, timeout=min(self._config.operation_timeout_seconds, 10.0)
+                )
+                if not connected:
+                    stats_fn = getattr(self._transport, "get_session_stats", None)
+                    stats = stats_fn(cid) if callable(stats_fn) else {}
+                    conn_state = stats.get("connection_state", "unknown")
+                    if conn_state == "failed":
+                        raise TransportError(
+                            f"WebRTC ICE/DTLS connection failed for chat_id={cid}."
+                        )
+                    logger.warning(
+                        "WebRTC connection for chat_id=%s did not reach 'connected' within timeout "
+                        "(state=%s); continuing.",
+                        cid,
+                        conn_state,
+                    )
             session.has_video = True
             session.video_stopped = False
         elif session.call_info is not None and session.video_stopped == include_video:

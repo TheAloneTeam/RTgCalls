@@ -494,6 +494,120 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
         await task
         self.assertEqual(frame, b"\x01\x02" * 10)
 
+    def test_extract_telegram_offer_params_deduplicates_fingerprints_and_sets_ice_lite(self) -> None:
+        sdp = _sdp(
+            SAMPLE_LOCAL_SDP.strip(),
+            "m=video 9 UDP/TLS/RTP/SAVPF 96",
+            "c=IN IP4 0.0.0.0",
+            "a=mid:1",
+            (
+                "a=fingerprint:sha-256 "
+                "BC:F7:30:7D:17:6F:3B:E8:28:75:08:79:5A:D0:A0:F9:"
+                "BB:54:F2:36:05:BC:38:C3:52:19:E9:AC:C9:0E:28:D4"
+            ),
+            "a=rtpmap:96 VP8/90000",
+            "a=ssrc:123456789 cname:video-cname",
+        )
+        params = extract_telegram_offer_params(sdp)
+        self.assertEqual(len(params["fingerprints"]), 1)
+
+        telegram_answer = {
+            "transport": {
+                "ufrag": "remUfrag",
+                "pwd": "remPwd1234567890123456",
+                "fingerprints": [
+                    {
+                        "hash": "sha-256",
+                        "setup": "passive",
+                        "fingerprint": (
+                            "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:"
+                            "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+                        ),
+                    }
+                ],
+                "candidates": [],
+            }
+        }
+        answer_sdp = build_sdp_answer_from_telegram(sdp, json.dumps(telegram_answer))
+        self.assertIn("a=ice-lite", answer_sdp)
+
+    async def test_wait_connected_fails_fast_on_failed_state(self) -> None:
+        handlers: dict[str, Any] = {}
+
+        class FakePC:
+            connectionState = "connecting"
+
+            def on(self, event: str) -> Any:
+                def _wrap(fn: Any) -> Any:
+                    handlers[event] = fn
+                    return fn
+                return _wrap
+
+        transport = AiortcWebRTCTransport(max_audio_frames=4)
+        session = _WebRTCSession(
+            chat_id=-100222,
+            pc=FakePC(),
+            audio_track=SimpleNamespace(queue=asyncio.Queue(maxsize=4)),
+            video_track=None,
+            local_sdp="v=0",
+            offer_json="{}",
+            connected=True,
+        )
+        transport._install_pc_callbacks(session, SimpleNamespace())
+        transport._sessions[-100222] = session
+
+        async def _fail_soon() -> None:
+            await asyncio.sleep(0.02)
+            session.pc.connectionState = "failed"
+            await handlers["connectionstatechange"]()
+
+        task = asyncio.create_task(_fail_soon())
+        result = await transport.wait_connected(-100222, timeout=5.0)
+        await task
+        self.assertFalse(result)
+
+    async def test_play_unmutes_previously_muted_session(self) -> None:
+        adapter = MockTelegramAdapter()
+        app = RTgCalls(adapter, transport=LoopbackTransport())
+        await app.start()
+        try:
+            await app.join_group_call(-100333, muted=True)
+            self.assertTrue(adapter.joined_calls[-100333]["muted"])
+            with (
+                patch("rtgcalls.client.validate_source", return_value="https://example.com/a.mp3"),
+                patch("rtgcalls.stream.CallStreamController.start_track", new_callable=AsyncMock),
+            ):
+                await app.play(-100333, "https://example.com/a.mp3", muted=False)
+            self.assertFalse(adapter.joined_calls[-100333]["muted"])
+        finally:
+            await app.stop()
+
+    async def test_diagnose_audio_path_stages(self) -> None:
+        adapter = MockTelegramAdapter()
+        app = RTgCalls(adapter, transport=LoopbackTransport())
+        await app.start()
+        try:
+            await app.join_group_call(-100444, muted=True)
+            diag_muted = app.diagnose_audio_path(-100444)
+            self.assertEqual(diag_muted["stage"], "muted_in_call")
+
+            await app.unmute(-100444)
+            diag_idle = app.diagnose_audio_path(-100444)
+            self.assertEqual(diag_idle["stage"], "joined_no_frames_produced")
+
+            sess = app._sessions[-100444]
+            sess.controller._audio_frames_produced = 5
+            sess.controller._audio_frames_sent = 5
+            diag_unverified = app.diagnose_audio_path(-100444)
+            self.assertEqual(
+                diag_unverified["stage"],
+                "outgoing_media_observed_remote_unverified",
+            )
+            diag_confirmed = app.diagnose_audio_path(-100444, remote_confirmed=True)
+            self.assertEqual(diag_confirmed["stage"], "remote_playback_confirmed")
+        finally:
+            await app.stop()
+
 
 if __name__ == "__main__":
     unittest.main()
