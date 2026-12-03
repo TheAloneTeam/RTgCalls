@@ -185,7 +185,9 @@ class PyrogramAdapter(TelegramAdapter):
         for upd in getattr(updates, "updates", ()):
             if isinstance(upd, types.UpdateGroupCallConnection):
                 return str(upd.params.data)
-        return "{}"
+        raise AdapterError(
+            "Telegram JoinGroupCall did not return UpdateGroupCallConnection transport parameters."
+        )
 
     async def leave_group_call(
         self, chat_id: int, call: GroupCallInfo, *, source: int = 0

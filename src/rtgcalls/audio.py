@@ -84,6 +84,8 @@ class AudioStream:
         cmd = [self.ffmpeg_path, "-hide_banner", "-loglevel", "error"]
         if is_remote_source(self.source) and self.source.startswith(("http://", "https://")):
             cmd.extend(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"])
+        elif self.source.startswith("rtsp://"):
+            cmd.extend(["-rtsp_transport", "tcp"])
         if seek_seconds > 0:
             cmd.extend(["-ss", f"{seek_seconds:.3f}"])
         cmd.extend(["-i", self.source, "-vn"])
@@ -145,10 +147,18 @@ class AudioStream:
 
     async def read_frame(self) -> bytes | None:
         """Read one PCM frame. Returns None on EOF or raises StreamError on failure."""
-        item = await asyncio.wait_for(
-            self._queue.get(),
-            timeout=self.buffer_config.read_timeout_seconds,
-        )
+        while True:
+            await self._paused_event.wait()
+            try:
+                item = await asyncio.wait_for(
+                    self._queue.get(),
+                    timeout=self.buffer_config.read_timeout_seconds,
+                )
+                break
+            except asyncio.TimeoutError:
+                if not self._paused_event.is_set() and not self._stopping:
+                    continue
+                raise
         if item is None:
             return None
         if isinstance(item, Exception):

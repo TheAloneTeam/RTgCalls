@@ -176,12 +176,23 @@ def _prefer_media_payload_type(
             pt_match = re.match(r"^(a=(?:rtpmap|fmtp|rtcp-fb):)(\d+)(\s+.*)$", stripped)
             if pt_match:
                 prefix, pt, rest = pt_match.groups()
+                if prefix == "a=fmtp:":
+                    if swap_pt is not None:
+                        rest = re.sub(
+                            rf"(\bapt=)({re.escape(found_pt)}|{re.escape(swap_pt)})\b",
+                            lambda m: f"{m.group(1)}{target if m.group(2) == found_pt else found_pt}",
+                            rest,
+                        )
+                    else:
+                        rest = re.sub(rf"(\bapt=){re.escape(found_pt)}\b", rf"\g<1>{target}", rest)
                 if pt == found_pt:
                     new_lines.append(f"{prefix}{target}{rest}")
                     continue
                 if swap_pt is not None and pt == swap_pt:
                     new_lines.append(f"{prefix}{found_pt}{rest}")
                     continue
+                new_lines.append(f"{prefix}{pt}{rest}")
+                continue
         new_lines.append(line)
 
     suffix = "\r\n" if "\r\n" in sdp else "\n"
@@ -465,6 +476,7 @@ class _WebRTCSession:
     video_frames_received: int = 0
     dropped_audio_frames: int = 0
     dropped_video_frames: int = 0
+    connected_event: asyncio.Event = field(default_factory=asyncio.Event)
     incoming_audio: deque[bytes] = field(default_factory=lambda: deque(maxlen=100))
     receiver_tasks: list[asyncio.Task[None]] = field(default_factory=list)
 
@@ -612,8 +624,10 @@ class AiortcWebRTCTransport:
             state = str(getattr(pc, "connectionState", "unknown"))
             if state == "connected":
                 session.connected = True
+                session.connected_event.set()
             elif state in {"failed", "closed", "disconnected"}:
                 session.connected = False
+                session.connected_event.clear()
             logger.debug("WebRTC connectionState for chat_id=%s -> %s", chat_id, state)
             if self._on_connection_state_change is not None:
                 res = self._on_connection_state_change(chat_id, state)
@@ -666,6 +680,21 @@ class AiortcWebRTCTransport:
 
             task = asyncio.create_task(_recv_audio())
             session.receiver_tasks.append(task)
+
+    async def wait_connected(self, chat_id: int, timeout: float | None = None) -> bool:
+        """Wait for ICE+DTLS connectionState == 'connected' for `chat_id`."""
+        session = self._sessions.get(chat_id)
+        if session is None:
+            raise TransportError(f"No WebRTC session found for chat_id={chat_id}.")
+        if str(getattr(session.pc, "connectionState", "")) == "connected":
+            session.connected_event.set()
+            return True
+        wait_timeout = self._timeout if timeout is None else timeout
+        try:
+            await asyncio.wait_for(session.connected_event.wait(), timeout=wait_timeout)
+            return True
+        except asyncio.TimeoutError:
+            return False
 
     async def set_answer(self, chat_id: int, answer_data_json: str) -> None:
         """Apply Telegram's `UpdateGroupCallConnection` DataJSON answer to the peer connection."""
@@ -780,10 +809,15 @@ def _make_audio_track_class(aiortc: Any, av: Any) -> type[Any]:
             if self._start_time is None:
                 self._start_time = loop.time()
 
+            # Allow a 2.5x frame-duration grace window before injecting silence so
+            # minor upstream pacing jitter does not insert spurious silence gaps.
+            target_time = self._start_time + ((self._pts + self._samples) / self._sample_rate)
+            grace_timeout = max(
+                self._frame_duration * 2.5,
+                (target_time - loop.time()) + (self._frame_duration * 1.5),
+            )
             try:
-                pcm_bytes = await asyncio.wait_for(
-                    self.queue.get(), timeout=self._frame_duration
-                )
+                pcm_bytes = await asyncio.wait_for(self.queue.get(), timeout=grace_timeout)
             except asyncio.TimeoutError:
                 pcm_bytes = b"\x00" * self._frame_bytes
 
@@ -800,10 +834,14 @@ def _make_audio_track_class(aiortc: Any, av: Any) -> type[Any]:
             frame.time_base = Fraction(1, self._sample_rate)
             self._pts += self._samples
 
+            now = loop.time()
             target_time = self._start_time + (self._pts / self._sample_rate)
-            delay = target_time - loop.time()
+            delay = target_time - now
             if delay > 0:
                 await asyncio.sleep(delay)
+            elif delay < -(self._frame_duration * 5):
+                # Resync clock after long pause/stalls to avoid burst-draining.
+                self._start_time = now - (self._pts / self._sample_rate)
             return frame
 
     return _QueuedAudioStreamTrack
@@ -861,10 +899,13 @@ def _make_video_track_class(aiortc: Any, av: Any) -> type[Any]:
             if self._start_time is None:
                 self._start_time = loop.time()
 
+            target_time = self._start_time + ((self._pts + self._pts_step) / _RTP_CLOCK_VIDEO)
+            grace_timeout = max(
+                self._frame_interval * 2.5,
+                (target_time - loop.time()) + (self._frame_interval * 1.5),
+            )
             try:
-                yuv_bytes, w, h = await asyncio.wait_for(
-                    self.queue.get(), timeout=self._frame_interval
-                )
+                yuv_bytes, w, h = await asyncio.wait_for(self.queue.get(), timeout=grace_timeout)
             except asyncio.TimeoutError:
                 yuv_bytes, w, h = self._black_yuv420p()
 
@@ -889,10 +930,13 @@ def _make_video_track_class(aiortc: Any, av: Any) -> type[Any]:
             frame.time_base = Fraction(1, _RTP_CLOCK_VIDEO)
             self._pts += self._pts_step
 
+            now = loop.time()
             target_time = self._start_time + (self._pts / _RTP_CLOCK_VIDEO)
-            delay = target_time - loop.time()
+            delay = target_time - now
             if delay > 0:
                 await asyncio.sleep(delay)
+            elif delay < -(self._frame_interval * 5):
+                self._start_time = now - (self._pts / _RTP_CLOCK_VIDEO)
             return frame
 
     return _QueuedVideoStreamTrack

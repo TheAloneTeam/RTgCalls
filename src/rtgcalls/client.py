@@ -96,6 +96,7 @@ class RTgCalls:
                 max_audio_frames=self._config.buffer.max_audio_frames,
                 max_video_frames=self._config.buffer.max_video_frames,
                 operation_timeout_seconds=self._config.operation_timeout_seconds,
+                on_connection_state_change=self._on_transport_connection_state,
             )
         else:
             self._transport = ExternalWebRTCTransport()
@@ -428,28 +429,13 @@ class RTgCalls:
                     f"Cannot start playback while call is in state {session.state_machine.state.value!r}.",
                     current_state=session.state_machine.state.value,
                 )
-            if include_video and not session.has_video and session.call_info is not None:
-                await session.controller.stop()
-                offer_json = await self._create_transport_offer(cid, effective_video_cfg)
-                answer_json = await asyncio.wait_for(
-                    self._adapter.join_group_call(
-                        cid,
-                        session.call_info,
-                        offer_json,
-                        join_as=join_as,
-                        muted=muted,
-                        video_stopped=False,
-                    ),
-                    timeout=self._config.operation_timeout_seconds,
-                )
-                await self._transport.set_answer(cid, answer_json)
-                session.has_video = True
-                session.video_stopped = False
-            elif session.call_info is not None and session.video_stopped == include_video:
-                await self._adapter.set_self_video_stopped(
-                    cid, session.call_info, video_stopped=not include_video
-                )
-                session.video_stopped = not include_video
+            await self._sync_session_video_state(
+                session,
+                effective_video_cfg,
+                include_video=include_video,
+                join_as=join_as,
+                muted=muted,
+            )
 
             track = MediaTrack(
                 source=validated_source,
@@ -860,6 +846,11 @@ class RTgCalls:
         next_track = session.queue.pop_next()
         if next_track is not None:
             try:
+                await self._sync_session_video_state(
+                    session,
+                    next_track.video_config,
+                    include_video=next_track.include_video,
+                )
                 await session.controller.start_track(next_track)
                 await self._events.emit(EventType.PLAYBACK_STARTED, self, chat_id, next_track)
                 return
@@ -911,6 +902,47 @@ class RTgCalls:
         if session.state_machine.can_transition_to(CallState.ERROR):
             session.state_machine.transition(CallState.ERROR, reason="stream_failed")
         await self._events.emit(EventType.FATAL_ERROR, self, chat_id, exc)
+
+    async def _sync_session_video_state(
+        self,
+        session: _CallSession,
+        video_config: VideoConfig | None,
+        *,
+        include_video: bool,
+        join_as: int | str | None = None,
+        muted: bool = False,
+    ) -> None:
+        """Negotiate video m-line or toggle video_stopped to match `include_video`."""
+        cid = session.chat_id
+        if include_video and not session.has_video and session.call_info is not None:
+            await session.controller.stop()
+            offer_json = await self._create_transport_offer(cid, video_config)
+            answer_json = await asyncio.wait_for(
+                self._adapter.join_group_call(
+                    cid,
+                    session.call_info,
+                    offer_json,
+                    join_as=join_as,
+                    muted=muted,
+                    video_stopped=False,
+                ),
+                timeout=self._config.operation_timeout_seconds,
+            )
+            await self._transport.set_answer(cid, answer_json)
+            session.has_video = True
+            session.video_stopped = False
+        elif session.call_info is not None and session.video_stopped == include_video:
+            await self._adapter.set_self_video_stopped(
+                cid, session.call_info, video_stopped=not include_video
+            )
+            session.video_stopped = not include_video
+
+    async def _on_transport_connection_state(self, chat_id: int, state: str) -> None:
+        session = self._sessions.get(chat_id)
+        if session is None or not session.state_machine.is_active:
+            return
+        if state in {"failed", "disconnected", "closed"}:
+            await self._events.emit(EventType.TRANSPORT_DISCONNECTED, self, chat_id, state)
 
     async def _handle_video_state(self, chat_id: int, active: bool) -> None:
         await self._events.emit(EventType.VIDEO_STATE_CHANGED, self, chat_id, active)

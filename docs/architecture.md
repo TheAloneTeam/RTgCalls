@@ -25,3 +25,13 @@ sequenceDiagram
     Cpp-->>Mod: saturated PCM16 output
     Mod-->>Py: bytes
 ```
+
+## NTgCalls vs PyTgCalls vs RTgCalls
+
+| Stage | NTgCalls | PyTgCalls | RTgCalls |
+| :--- | :--- | :--- | :--- |
+| **Telegram Signaling** | Delegates MTProto to Python wrapper | `PyrogramClient` / `TelethonClient` invokes `phone.JoinGroupCall` | `PyrogramAdapter` / `TelethonAdapter` invokes `phone.JoinGroupCall` |
+| **Media Decoding** | C++ `ShellReader` / `FileReader` (FFmpeg subprocess) | `pytgcalls/ffmpeg.py` + `ntgcalls` readers | `AudioStream` / `VideoStream` (FFmpeg subprocess -> bounded `asyncio.Queue`) |
+| **PCM / Frame Processing** | C++ `AudioMixer` / `RTCAudioSource` / `RTCVideoSource` | Delegated to `ntgcalls` | `RTgCore` C++17 (`_rtgcore`) or `PythonMediaEngine` |
+| **WebRTC / DTLS-SRTP** | Embedded `libwebrtc` (`wrtc::GroupConnection`) | Delegated to `ntgcalls` | `AiortcWebRTCTransport` (`aiortc` + PyAV Opus/VP8 RTP over DTLS-SRTP) |
+| **Pacing & Jitter Tolerance** | `AudioStreamer::send_data` 10ms/20ms WebRTC source | `ntgcalls` internal pacing | `CallStreamController` 20ms/FPS pacing + 2.5x grace window in `AiortcWebRTCTransport` |

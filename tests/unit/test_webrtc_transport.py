@@ -422,6 +422,78 @@ class TestWebRTCTransportUnit(unittest.IsolatedAsyncioTestCase):
         finally:
             await app.stop()
 
+    def test_prefer_video_payload_type_updates_rtx_apt_reference(self) -> None:
+        from rtgcalls.engine.webrtc_transport import _prefer_video_payload_type
+
+        sdp = _sdp(
+            "v=0",
+            "m=video 9 UDP/TLS/RTP/SAVPF 96 98 99",
+            "a=rtpmap:96 H264/90000",
+            "a=rtpmap:98 VP8/90000",
+            "a=rtpmap:99 rtx/90000",
+            "a=fmtp:99 apt=98",
+        )
+        rewritten = _prefer_video_payload_type(sdp, codec_name="VP8", target_pt=96)
+        self.assertIn("a=rtpmap:96 VP8/90000", rewritten)
+        self.assertIn("a=rtpmap:98 H264/90000", rewritten)
+        self.assertIn("a=fmtp:99 apt=96", rewritten)
+
+    async def test_wait_connected_and_transport_disconnected_event(self) -> None:
+        transport = AiortcWebRTCTransport(max_audio_frames=4)
+        with self.assertRaises(TransportError):
+            await transport.wait_connected(-100111, timeout=0.05)
+
+        session = _WebRTCSession(
+            chat_id=-100111,
+            pc=SimpleNamespace(connectionState="connecting"),
+            audio_track=SimpleNamespace(queue=asyncio.Queue(maxsize=4)),
+            video_track=None,
+            local_sdp="v=0",
+            offer_json="{}",
+            connected=True,
+        )
+        transport._sessions[-100111] = session
+        self.assertFalse(await transport.wait_connected(-100111, timeout=0.05))
+        session.pc.connectionState = "connected"
+        self.assertTrue(await transport.wait_connected(-100111, timeout=0.05))
+
+        adapter = MockTelegramAdapter()
+        app = RTgCalls(adapter, transport=LoopbackTransport())
+        disconnected: list[tuple[int, str]] = []
+
+        @app.on_transport_disconnected
+        async def _on_disc(_client: Any, cid: int, state: str) -> None:
+            disconnected.append((cid, state))
+
+        await app.start()
+        try:
+            await app.join_group_call(-100111)
+            await app._on_transport_connection_state(-100111, "failed")
+            self.assertEqual(disconnected, [(-100111, "failed")])
+        finally:
+            await app.stop()
+
+    async def test_audio_stream_read_frame_waits_cleanly_while_paused(self) -> None:
+        from rtgcalls.audio import AudioStream
+        from rtgcalls.config import BufferConfig
+
+        stream = AudioStream(
+            __file__,
+            AudioConfig(),
+            BufferConfig(read_timeout_seconds=0.05),
+        )
+        await stream.pause()
+
+        async def _resume_and_push() -> None:
+            await asyncio.sleep(0.12)
+            await stream._queue.put(b"\x01\x02" * 10)
+            await stream.resume()
+
+        task = asyncio.create_task(_resume_and_push())
+        frame = await stream.read_frame()
+        await task
+        self.assertEqual(frame, b"\x01\x02" * 10)
+
 
 if __name__ == "__main__":
     unittest.main()
