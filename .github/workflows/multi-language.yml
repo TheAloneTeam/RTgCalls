@@ -49,7 +49,7 @@ jobs:
         run: make -C native
 
       - name: Setup Go & test Go cgo binding
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.22"
       - name: Run Go tests
